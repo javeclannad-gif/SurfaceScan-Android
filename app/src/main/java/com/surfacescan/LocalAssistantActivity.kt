@@ -1,15 +1,12 @@
 package com.surfacescan
 
-import android.net.Uri
 import android.os.Bundle
-import android.provider.OpenableColumns
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.ComponentActivity
-import androidx.activity.result.contract.ActivityResultContracts
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.Conversation
@@ -18,6 +15,8 @@ import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.SamplerConfig
 import java.io.File
+import java.security.MessageDigest
+import android.os.StatFs
 import java.util.concurrent.Executors
 
 /**
@@ -39,18 +38,10 @@ class LocalAssistantActivity : ComponentActivity() {
         intent.getStringExtra(EXTRA_SCAN_CONTEXT) ?: "No current scan context was supplied."
     }
 
-    private val modelPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) importModel(uri)
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         buildUi()
-        if (modelFile.exists() && modelFile.length() > 0L) {
-            loadModel()
-        } else {
-            setStatus("No local language model installed. Import a .litertlm model to begin.")
-        }
+        installBundledModelAndLoad()
     }
 
     private fun buildUi() {
@@ -73,18 +64,12 @@ class LocalAssistantActivity : ComponentActivity() {
         }
         root.addView(status)
 
-        val modelButton = Button(this).apply {
-            text = "IMPORT LOCAL MODEL"
-            setOnClickListener { modelPicker.launch(arrayOf("*/*")) }
-        }
-        root.addView(modelButton)
-
         val scroll = ScrollView(this)
         transcript = TextView(this).apply {
             textSize = 15f
             setTextColor(0xFFE6EDF5.toInt())
             setPadding(4, 14, 4, 14)
-            text = "Welcome to SurfaceScan AI.\nImport a compatible .litertlm model to start an offline conversation."
+            text = "Welcome to SurfaceScan AI.\nYour inspection guide will appear here after the local AI initializes."
         }
         scroll.addView(transcript)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -107,41 +92,37 @@ class LocalAssistantActivity : ComponentActivity() {
         setContentView(root)
     }
 
-    private fun importModel(uri: Uri) {
-        setStatus("Importing model into private app storage…")
+    private fun installBundledModelAndLoad() {
+        setStatus("Preparing built-in offline AI…")
         sendButton.isEnabled = false
         worker.execute {
             try {
-                val displayName = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                    ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
-                if (displayName != null && !displayName.endsWith(".litertlm", ignoreCase = true)) {
-                    throw IllegalArgumentException("Choose a .litertlm model file.")
+                if (!modelFile.exists() || sha256(modelFile) != MODEL_SHA256) {
+                    modelFile.delete()
+                    val available = StatFs(filesDir.absolutePath).availableBytes
+                    if (available < 700L * 1024L * 1024L) throw IllegalStateException("Not enough free app storage for the built-in AI model. Free at least 700 MB and reopen SurfaceScan.")
+                    val temp = File(filesDir, "assistant_model.installing")
+                    temp.delete()
+                    assets.open(MODEL_ASSET_NAME).use { input -> temp.outputStream().buffered().use { output -> input.copyTo(output) } }
+                    if (sha256(temp) != MODEL_SHA256) { temp.delete(); throw IllegalStateException("The built-in AI model failed its integrity check.") }
+                    if (!temp.renameTo(modelFile)) { temp.delete(); throw IllegalStateException("Could not install the built-in AI model.") }
                 }
-                releaseModel()
-                val temp = File(filesDir, "assistant_model.importing")
-                temp.delete()
-                contentResolver.openInputStream(uri)?.use { input ->
-                    temp.outputStream().buffered().use { output -> input.copyTo(output) }
-                } ?: throw IllegalStateException("Could not open the selected file.")
-                if (temp.length() == 0L) throw IllegalStateException("The selected model file is empty.")
-                if (modelFile.exists() && !modelFile.delete()) {
-                    throw IllegalStateException("Could not replace the previous model file.")
-                }
-                if (!temp.renameTo(modelFile)) throw IllegalStateException("Could not save the model file.")
-                runOnUiThread {
-                    transcript.text = "Model imported: ${displayName ?: "local model"}\n"
-                    setStatus("Model imported. Initializing offline inference…")
-                }
+                runOnUiThread { transcript.text = "Built-in offline AI is ready to initialize.\n"; setStatus("Starting on-device AI…") }
                 initializeModel()
             } catch (error: Exception) {
-                runOnUiThread {
-                    setStatus("Import failed: ${error.message ?: "unknown error"}")
-                    sendButton.isEnabled = false
-                }
+                runOnUiThread { setStatus("Offline AI setup failed: ${error.message ?: "unknown error"}"); transcript.append("\nThe scanner remains available, but the written AI guide cannot start.\n"); sendButton.isEnabled = false }
             }
         }
     }
 
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered().use { input ->
+            val buffer = ByteArray(1024 * 1024)
+            while (true) { val count = input.read(buffer); if (count < 0) break; digest.update(buffer, 0, count) }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
     private fun loadModel() {
         setStatus("Loading local model…")
         worker.execute { initializeModel() }
@@ -226,7 +207,7 @@ class LocalAssistantActivity : ComponentActivity() {
         val question = prompt.text.toString().trim()
         if (question.isEmpty()) return
         val activeConversation = conversation ?: run {
-            setStatus("Import a compatible .litertlm model first.")
+            setStatus("Offline AI is still initializing.")
             return
         }
         prompt.setText("")
@@ -276,5 +257,7 @@ class LocalAssistantActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_SCAN_CONTEXT = "com.surfacescan.EXTRA_SCAN_CONTEXT"
+        private const val MODEL_ASSET_NAME = "Qwen3-0.6B.litertlm"
+        private const val MODEL_SHA256 = "c5f39b4191926786c3e6668b62af4d6eb15248dfc7a5348252a9b406f33f2108"
     }
 }
