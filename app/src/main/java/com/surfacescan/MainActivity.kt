@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -16,6 +17,7 @@ import android.util.Size
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
+import android.app.AlertDialog
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
@@ -23,6 +25,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -31,6 +35,7 @@ import androidx.core.content.ContextCompat
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import java.nio.FloatBuffer
+import java.io.File
 import java.util.concurrent.Executors
 import kotlin.math.max
 import kotlin.math.min
@@ -47,6 +52,7 @@ class MainActivity : ComponentActivity() {
     private var scanning = true
     private var latestDetectionSummary = "No scan results are available yet."
     private var camera: Camera? = null
+    private var imageCapture: ImageCapture? = null
     private var frameBusy = false
 
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -77,6 +83,22 @@ class MainActivity : ComponentActivity() {
         overlay = DetectionOverlay(this)
         root.addView(preview, FrameLayout.LayoutParams(-1, -1))
         root.addView(overlay, FrameLayout.LayoutParams(-1, -1))
+
+        val quickActions = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
+        val captureButton = control("TAKE PHOTO\n& ANALYZE").apply {
+            textSize = 10f; setTextColor(0xFF081816.toInt())
+            background = panel(0xFF67E8B5.toInt(), 0xFF67E8B5.toInt(), 0, 14)
+            setOnClickListener { captureAndAnalyze() }
+        }
+        quickActions.addView(captureButton, LinearLayout.LayoutParams(dp(104), dp(66)).apply { bottomMargin = dp(10) })
+        val tipsButton = control("SAFETY\nTIPS").apply {
+            textSize = 10f; background = panel(0xE6101D2B.toInt(), 0xFF67E8B5.toInt(), 1, 14)
+            setOnClickListener { showSafetyTips() }
+        }
+        quickActions.addView(tipsButton, LinearLayout.LayoutParams(dp(104), dp(58)))
+        val quickParams = FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_VERTICAL or Gravity.END)
+        quickParams.setMargins(0, 0, dp(12), dp(36))
+        root.addView(quickActions, quickParams)
 
         val top = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -169,6 +191,47 @@ class MainActivity : ComponentActivity() {
         setContentView(root)
     }
 
+    private fun captureAndAnalyze() {
+        val capture = imageCapture
+        if (capture == null) { updateStatus("Camera capture is still starting. Try again shortly."); return }
+        updateStatus("Capturing photo for analysis…")
+        val photoFile = File(cacheDir, "inspection-" + System.currentTimeMillis() + ".jpg")
+        val options = ImageCapture.OutputFileOptions.Builder(photoFile).build()
+        capture.takePicture(options, ContextCompat.getMainExecutor(this), object : ImageCapture.OnImageSavedCallback {
+            override fun onImageSaved(output: ImageCapture.OutputFileResults) {
+                executor.execute {
+                    try {
+                        val bitmap = BitmapFactory.decodeFile(photoFile.absolutePath) ?: throw IllegalStateException("Captured image could not be opened.")
+                        val activeDetector = detector ?: run { bitmap.recycle(); throw IllegalStateException("The ONNX detector is not ready yet.") }
+                        val boxes = activeDetector.detect(bitmap)
+                        bitmap.recycle(); photoFile.delete()
+                        runOnUiThread {
+                            overlay.setBoxes(boxes); countText.text = boxes.size.toString() + " DETECTED"
+                            val names = listOf("Crack", "Water damage", "Material loss", "Corrosion", "Bulging")
+                            latestDetectionSummary = if (boxes.isEmpty()) {
+                                "Captured photo analysis: no candidate regions detected. This does not prove the surface is defect-free."
+                            } else {
+                                "Captured photo candidate detections: " + boxes.joinToString { box -> names.getOrElse(box.cls) { "Unknown" } + " (" + (box.score * 100).roundToInt() + "% model confidence)" }
+                            }
+                            updateStatus("PHOTO ANALYSIS COMPLETE • " + boxes.size + " candidate regions")
+                        }
+                    } catch (error: Exception) { photoFile.delete(); updateStatus("Photo analysis failed: " + (error.message ?: "unknown error")) }
+                }
+            }
+            override fun onError(exception: ImageCaptureException) { photoFile.delete(); updateStatus("Photo capture failed: " + (exception.message ?: "camera error")) }
+        })
+    }
+
+    private fun showSafetyTips() {
+        AlertDialog.Builder(this).setTitle("Surface inspection • Safety tips")
+            .setMessage("• Keep a safe distance from damaged, unstable, wet, or energized areas.\n\n" +
+                "• Do not touch, scrape, smell, or disturb suspected mold or unknown materials.\n\n" +
+                "• Do not climb or use ladders in unsafe conditions to capture a better image.\n\n" +
+                "• Use good lighting and take multiple views only when safe.\n\n" +
+                "• AI results are candidate detections only. A missed detection does not mean a surface is safe.\n\n" +
+                "• For structural cracks, active leaks, electrical hazards, or extensive mold, keep clear and contact a qualified professional.")
+            .setPositiveButton("GOT IT", null).show()
+    }
     private fun control(label: String) = TextView(this).apply {
         text = label; gravity = Gravity.CENTER; textSize = 11f; letterSpacing = .06f
         typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE)
@@ -193,8 +256,10 @@ class MainActivity : ComponentActivity() {
             try {
                 val provider = future.get()
                 val previewUseCase = Preview.Builder().build().also { it.setSurfaceProvider(preview.surfaceProvider) }
-                val analysis = ImageAnalysis.Builder().setTargetResolution(Size(640, 480))
-                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
+                val stillCapture = ImageCapture.Builder().setTargetResolution(Size(1280, 960))
+                    .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build()
+                imageCapture = stillCapture
+                val analysis = ImageAnalysis.Builder().setTargetResolution(Size(640, 480))                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
                 analysis.setAnalyzer(executor) { image ->
                     if (!scanning || frameBusy) image.close()
                     else {
@@ -230,7 +295,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 provider.unbindAll()
-                camera = provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, previewUseCase, analysis)
+                camera = provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, previewUseCase, stillCapture, analysis)
                 updateStatus("Camera ready • Offline AI inspection")
             } catch (e: Exception) {
                 Log.e("SurfaceScan", "Camera setup failed", e)
@@ -241,6 +306,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         camera?.cameraControl?.enableTorch(false)
+        imageCapture = null
         detector?.close()
         executor.shutdown()
         super.onDestroy()
