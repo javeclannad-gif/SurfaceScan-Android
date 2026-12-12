@@ -1,13 +1,47 @@
-# SurfaceScan Android ONNX Integration Starter
+# SurfaceScan Android
 
-This starter app bundles the uploaded `best.onnx` model in `app/src/main/assets/SurfaceScan.onnx` and includes CameraX preview/analyzer, a simple YUV-to-RGB conversion, ONNX Runtime inference, a YOLO-style output decoder, class-wise NMS, and overlay rendering.
+SurfaceScan is an Android surface-inspection prototype using CameraX for the live camera feed and ONNX Runtime for on-device inference.
+
+## Current app features
+
+- Live rear-camera preview and frame analysis.
+- ONNX model loaded from `app/src/main/assets/SurfaceScan.onnx`.
+- Offline inference after the model is loaded.
+- Detection-box overlay and candidate count.
+- Pause/resume scanning and flashlight control (when the device supports a flash unit).
+- Dark inspection interface with a live status indicator.
+- Offline conversational assistant screen powered by LiteRT-LM; users import a compatible `.litertlm` model into app-private storage.
+- The assistant can receive a text summary of the latest analyzed frame when opened from the scanner.
 
 ## Build
-Open the folder in Android Studio (Giraffe or newer), allow Gradle sync, then build/run on an Android device with camera permission.
 
-## Important limitations — not yet device-verified
-- No Gradle wrapper included and this environment did not have Android SDK/build tools or Gradle to compile/test it.
-- ONNX output tensor dimensions and numerical behavior could not be independently inspected with ONNX tools here. The decoder assumes common YOLO11 exported output `[1, 9, 8400]` or `[1, 8400, 9]`, with 4 box coordinates followed by 5 class scores, no objectness term. If the actual tensor differs, decoder adjustment is required.
-- Input preprocessing presently stretches frames to 640x640 rather than letterboxing; box scaling/preview alignment is approximate and requires calibration.
-- This is an integration starter, not a validated app. No detection accuracy, speed, Android compatibility, or APK build result is claimed.
-- For production, add frame rotation handling, proper letterbox preprocessing and inverse mapping, model tensor inspection, configurable thresholds, diagnostics, lifecycle hardening and performance profiling.
+The GitHub Actions workflow builds a debug APK with Java 17, Android SDK 35, and Gradle 8.9. It runs for pushes to `main`, pull requests targeting `main`, and manual workflow dispatches.
+
+1. Open the Actions tab.
+2. Select **Build SurfaceScan Android APK**.
+3. Open a successful run.
+4. Download the `SurfaceScan-debug-apk` artifact.
+
+The workflow installs Gradle directly, so a Gradle wrapper is not currently required for CI.
+
+## Offline language model setup
+
+The assistant runtime is included in the app, but the language model is not bundled in the APK. The initial target model is [Qwen3-0.6B from LiteRT Community](https://huggingface.co/litert-community/Qwen3-0.6B), using the `Qwen3-0.6B.litertlm` dynamic INT8 artifact (about 586 MiB / 614 MB download). Download the exact file from [this model file page](https://huggingface.co/litert-community/Qwen3-0.6B/blob/main/Qwen3-0.6B.litertlm), then from the scanner open **Offline AI Assistant** and import the downloaded `.litertlm` file. The file SHA-256 published by the model host is `c5f39b4191926786c3e6668b62af4d6eb15248dfc7a5348252a9b406f33f2108`. The model is copied to app-private storage; no model download or network permission is required by this implementation. The first version uses the CPU backend for broad compatibility. Performance, memory use, and model compatibility must be measured on the TECNO POVA 7 before calling the assistant production-ready. Check free storage before importing.
+
+## Important validation notes
+
+This repository is an integration prototype, not a validated inspection instrument.
+
+- The current decoder assumes YOLO-style output shaped `[1,9,8400]` or `[1,8400,9]`, with four box values and five class scores. Confirm the actual ONNX input/output names, shapes, class order, and preprocessing before relying on detections.
+- Input frames are resized directly to 640 × 640. This is not letterbox preprocessing, and overlay alignment can be approximate.
+- Camera rotation and preview crop alignment need device testing.
+- The app's displayed detections are model candidates, not verified structural diagnoses. Confirm findings with an appropriate inspection process.
+- A successful CI build confirms compilation and artifact packaging only; it does not validate detection accuracy, inference speed, or compatibility with every Android device.
+
+## Next engineering checks
+
+1. Inspect the ONNX graph and confirm input/output tensor metadata.
+2. Implement model-specific preprocessing and output decoding.
+3. Correct coordinate mapping for image rotation and PreviewView scale type.
+4. Add representative test images and evaluate precision, recall, and false positives.
+5. Profile inference latency and memory use on target phones.
