@@ -10,6 +10,8 @@ SurfaceScan is an Android surface-inspection prototype using CameraX for the liv
 - Detection-box overlay and candidate count.
 - Pause/resume scanning and flashlight control (when the device supports a flash unit).
 - Dark inspection interface with a live status indicator.
+- Offline conversational assistant screen powered by LiteRT-LM; users import a compatible `.litertlm` model into app-private storage.
+- The assistant can receive a text summary of the latest analyzed frame when opened from the scanner.
 
 ## Build
 
@@ -21,6 +23,10 @@ The GitHub Actions workflow builds a debug APK with Java 17, Android SDK 35, and
 4. Download the `SurfaceScan-debug-apk` artifact.
 
 The workflow installs Gradle directly, so a Gradle wrapper is not currently required for CI.
+
+## Offline language model setup
+
+The assistant runtime is included in the app, but the language model is not bundled in the APK. From the scanner, open **Offline AI Assistant** and import a compatible `.litertlm` model file. The model is copied to app-private storage; no model download or network permission is required by this implementation. The first version uses the CPU backend for broad compatibility. Performance and model compatibility must be measured on the TECNO POVA 7 before selecting a default model. A model file can occupy hundreds of megabytes or more, so check free storage before importing.
 
 ## Important validation notes
 
