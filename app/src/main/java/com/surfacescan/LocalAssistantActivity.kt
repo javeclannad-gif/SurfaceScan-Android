@@ -1,10 +1,8 @@
 package com.surfacescan
 
-import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
-import android.view.Gravity
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -150,8 +148,7 @@ class LocalAssistantActivity : ComponentActivity() {
 
     private fun initializeModel() {
         try {
-            conversation?.close()
-            engine?.close()
+            releaseModel()
             val candidateEngine = Engine(
                 EngineConfig(
                     modelPath = modelFile.absolutePath,
@@ -160,7 +157,10 @@ class LocalAssistantActivity : ComponentActivity() {
                 )
             )
             candidateEngine.initialize()
-            val newConversation = candidateEngine.createConversation(
+            // Own the initialized engine immediately so failures during conversation
+            // creation can release it safely in the catch block.
+            engine = candidateEngine
+            conversation = candidateEngine.createConversation(
                 ConversationConfig(
                     systemInstruction = Contents.of(
                         "You are SurfaceScan AI, an offline surface-inspection assistant. " +
@@ -171,14 +171,13 @@ class LocalAssistantActivity : ComponentActivity() {
                     samplerConfig = SamplerConfig(topK = 20, topP = 0.9, temperature = 0.35)
                 )
             )
-            engine = candidateEngine
-            conversation = newConversation
             runOnUiThread {
                 setStatus("LOCAL AI READY • CPU backend • Offline")
                 sendButton.isEnabled = true
                 transcript.append("\nAssistant initialized. Your messages stay on this device.\n")
             }
         } catch (error: Exception) {
+            try { releaseModel() } catch (_: Exception) { }
             runOnUiThread {
                 setStatus("Model could not start: ${error.message ?: "check model compatibility"}")
                 sendButton.isEnabled = false
@@ -198,7 +197,9 @@ class LocalAssistantActivity : ComponentActivity() {
         transcript.append("\nYOU\n$question\n\nSURFACESCAN AI\n")
         worker.execute {
             try {
-                val answer = activeConversation.sendMessage(question).text
+                // Message.toString() is the supported printable representation in
+                // the pinned LiteRT-LM API used by this project.
+                val answer = activeConversation.sendMessage(question).toString()
                 runOnUiThread {
                     transcript.append(answer + "\n")
                     sendButton.isEnabled = true
@@ -217,13 +218,14 @@ class LocalAssistantActivity : ComponentActivity() {
     }
 
     private fun releaseModel() {
-        conversation?.let {
-            it.close()
-            conversation = null
-        }
-        engine?.let {
-            it.close()
-            engine = null
+        val oldConversation = conversation
+        conversation = null
+        val oldEngine = engine
+        engine = null
+        try {
+            oldConversation?.close()
+        } finally {
+            oldEngine?.close()
         }
     }
 
