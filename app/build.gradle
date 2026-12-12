@@ -8,6 +8,10 @@ android {
     namespace 'com.surfacescan'
     compileSdk 35
 
+    androidResources {
+        noCompress += 'litertlm'
+    }
+
     defaultConfig {
         applicationId 'com.surfacescan'
         minSdk 26
