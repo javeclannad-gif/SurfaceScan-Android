@@ -1,8 +1,10 @@
-
 name: Build SurfaceScan Android APK
 
 on:
   push:
+    branches:
+      - main
+  pull_request:
     branches:
       - main
   workflow_dispatch:
@@ -10,10 +12,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: surfacescan-android-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     name: Build SurfaceScan APK
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     steps:
       - name: Checkout repository
@@ -36,7 +43,7 @@ jobs:
           gradle-version: '8.9'
 
       - name: Build debug APK
-        run: gradle --no-daemon assembleDebug
+        run: gradle --no-daemon --stacktrace assembleDebug
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v7
