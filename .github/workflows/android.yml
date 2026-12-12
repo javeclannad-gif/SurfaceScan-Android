@@ -42,6 +42,13 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Download and verify bundled offline AI model
+        run: |
+          mkdir -p app/src/main/assets
+          curl --fail --location --retry 5 --retry-all-errors --output app/src/main/assets/Qwen3-0.6B.litertlm https://huggingface.co/litert-community/Qwen3-0.6B/resolve/e6687177e00897731e7716267eebd4eba0dde7c2/Qwen3-0.6B.litertlm
+          echo 'c5f39b4191926786c3e6668b62af4d6eb15248dfc7a5348252a9b406f33f2108  app/src/main/assets/Qwen3-0.6B.litertlm' | sha256sum --check --status
+          test "$(stat -c%s app/src/main/assets/Qwen3-0.6B.litertlm)" -gt 600000000
+
       - name: Build debug APK
         run: gradle --no-daemon --stacktrace assembleDebug
 
