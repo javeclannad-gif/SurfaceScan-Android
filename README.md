@@ -26,7 +26,7 @@ The workflow installs Gradle directly, so a Gradle wrapper is not currently requ
 
 ## Offline language model setup
 
-The assistant runtime is included in the app, but the language model is not bundled in the APK. From the scanner, open **Offline AI Assistant** and import a compatible `.litertlm` model file. The model is copied to app-private storage; no model download or network permission is required by this implementation. The first version uses the CPU backend for broad compatibility. Performance and model compatibility must be measured on the TECNO POVA 7 before selecting a default model. A model file can occupy hundreds of megabytes or more, so check free storage before importing.
+The assistant runtime is included in the app, but the language model is not bundled in the APK. The initial target model is `litert-community/Qwen3-0.6B`, using the `Qwen3-0.6B.litertlm` LiteRT-LM artifact (about 586 MB). From the scanner, open **Offline AI Assistant** and import the downloaded `.litertlm` file. The model is copied to app-private storage; no model download or network permission is required by this implementation. The first version uses the CPU backend for broad compatibility. Performance, memory use, and model compatibility must be measured on the TECNO POVA 7 before calling the assistant production-ready. Check free storage before importing.
 
 ## Important validation notes
 
