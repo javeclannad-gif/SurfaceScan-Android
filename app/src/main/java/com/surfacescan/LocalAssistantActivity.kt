@@ -32,6 +32,7 @@ class LocalAssistantActivity : ComponentActivity() {
     private lateinit var transcript: TextView
     private lateinit var prompt: EditText
     private lateinit var sendButton: Button
+    private var autoGuideRequested = false
 
     private val modelFile: File by lazy { File(filesDir, "assistant_model.litertlm") }
     private val scanContext: String by lazy {
@@ -163,10 +164,15 @@ class LocalAssistantActivity : ComponentActivity() {
             conversation = candidateEngine.createConversation(
                 ConversationConfig(
                     systemInstruction = Contents.of(
-                        "You are SurfaceScan AI, an offline surface-inspection assistant. " +
-                            "Explain model findings clearly, distinguish AI candidate detections from confirmed defects, " +
-                            "never claim that a structure is safe based only on camera predictions, and state uncertainty. " +
-                            "Use the current scan context when relevant: $scanContext"
+                        "You are SurfaceScan AI, an offline post-inspection guide. The camera vision model has already analyzed frames; " +
+                            "you receive its aggregated candidate findings as text, not the original images. " +
+                            "After a completed scan, write a useful report with: (1) short inspection summary, " +
+                            "(2) candidate findings and their model confidence in plain language, " +
+                            "(3) what the results cannot establish, (4) safe next steps, and " +
+                            "(5) when to keep clear and contact a qualified professional. " +
+                            "Never invent findings, treat confidence as probability of truth, or declare a building/surface safe. " +
+                            "A scan with no detections is not proof that no defect exists. " +
+                            "Use this completed scan context: $scanContext"
                     ),
                     samplerConfig = SamplerConfig(topK = 20, topP = 0.9, temperature = 0.35)
                 )
@@ -174,13 +180,44 @@ class LocalAssistantActivity : ComponentActivity() {
             runOnUiThread {
                 setStatus("LOCAL AI READY • CPU backend • Offline")
                 sendButton.isEnabled = true
-                transcript.append("\nAssistant initialized. Your messages stay on this device.\n")
+                transcript.append("\nLocal model ready. Generating your completed-scan guide…\n")
+                if (!autoGuideRequested && !scanContext.startsWith("No current scan context")) {
+                    autoGuideRequested = true
+                    generateInitialGuide()
+                } else {
+                    transcript.append("You can ask questions about your inspection below.\n")
+                }
             }
         } catch (error: Exception) {
             try { releaseModel() } catch (_: Exception) { }
             runOnUiThread {
                 setStatus("Model could not start: ${error.message ?: "check model compatibility"}")
                 sendButton.isEnabled = false
+            }
+        }
+    }
+
+    private fun generateInitialGuide() {
+        val activeConversation = conversation ?: return
+        sendButton.isEnabled = false
+        transcript.append("\nSURFACESCAN INSPECTION GUIDE\n")
+        worker.execute {
+            try {
+                val answer = activeConversation.sendMessage(
+                    "Generate the post-scan inspection guide now. Use only the supplied scan context. " +
+                        "Be concise, practical, cautious, and clearly separate model candidates from confirmed conditions."
+                ).toString()
+                runOnUiThread {
+                    transcript.append(answer + "\n\nYou can now ask follow-up questions about this scan.\n")
+                    setStatus("INSPECTION GUIDE READY • Offline")
+                    sendButton.isEnabled = true
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    transcript.append("Guide generation failed: ${error.message ?: "inference error"}. You can retry by asking for the inspection guide.\n")
+                    setStatus("Guide generation failed")
+                    sendButton.isEnabled = true
+                }
             }
         }
     }

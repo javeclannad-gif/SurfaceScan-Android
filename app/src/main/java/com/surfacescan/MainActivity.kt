@@ -54,6 +54,10 @@ class MainActivity : ComponentActivity() {
     private var camera: Camera? = null
     private var imageCapture: ImageCapture? = null
     private var frameBusy = false
+    private val scanLock = Any()
+    private var analyzedFrames = 0
+    private val scanFindings = linkedMapOf<Int, Pair<Int, Float>>()
+    private val defectNames = listOf("Crack", "Water damage", "Material loss", "Corrosion", "Bulging")
 
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) startCamera() else updateStatus("Camera permission is required")
@@ -151,12 +155,12 @@ class MainActivity : ComponentActivity() {
             setPadding(0, dp(9), 0, dp(15))
         }
         bottom.addView(hint)
-        val assistantButton = control("OPEN OFFLINE AI ASSISTANT").apply {
+        val assistantButton = control("FINISH SCAN & GET AI GUIDE").apply {
             setTextColor(0xFF67E8B5.toInt())
             background = panel(0xFF172B35.toInt(), 0xFF3C806C.toInt(), 1, 14)
             setOnClickListener {
                 startActivity(Intent(this@MainActivity, LocalAssistantActivity::class.java)
-                    .putExtra(LocalAssistantActivity.EXTRA_SCAN_CONTEXT, latestDetectionSummary))
+                    .putExtra(LocalAssistantActivity.EXTRA_SCAN_CONTEXT, buildFullScanReport()))
             }
         }
         bottom.addView(assistantButton, LinearLayout.LayoutParams(-1, dp(46)).apply {
@@ -205,9 +209,10 @@ class MainActivity : ComponentActivity() {
                         val activeDetector = detector ?: run { bitmap.recycle(); throw IllegalStateException("The ONNX detector is not ready yet.") }
                         val boxes = activeDetector.detect(bitmap)
                         bitmap.recycle(); photoFile.delete()
+                        recordScanFrame(boxes)
                         runOnUiThread {
                             overlay.setBoxes(boxes); countText.text = boxes.size.toString() + " DETECTED"
-                            val names = listOf("Crack", "Water damage", "Material loss", "Corrosion", "Bulging")
+                            val names = defectNames
                             latestDetectionSummary = if (boxes.isEmpty()) {
                                 "Captured photo analysis: no candidate regions detected. This does not prove the surface is defect-free."
                             } else {
@@ -220,6 +225,34 @@ class MainActivity : ComponentActivity() {
             }
             override fun onError(exception: ImageCaptureException) { photoFile.delete(); updateStatus("Photo capture failed: " + (exception.message ?: "camera error")) }
         })
+    }
+
+    private fun recordScanFrame(boxes: List<Box>) {
+        synchronized(scanLock) {
+            analyzedFrames++
+            for (box in boxes) {
+                val previous = scanFindings[box.cls]
+                scanFindings[box.cls] = Pair((previous?.first ?: 0) + 1, max(previous?.second ?: 0f, box.score))
+            }
+        }
+    }
+
+    private fun buildFullScanReport(): String {
+        synchronized(scanLock) {
+            if (analyzedFrames == 0) {
+                return "Completed inspection report: no camera frames were successfully analyzed. No conclusions about surface condition can be made."
+            }
+            val findings = if (scanFindings.isEmpty()) {
+                "No candidate detections were produced across the analyzed frames. This does NOT establish that the surface is defect-free."
+            } else {
+                scanFindings.entries.joinToString("; ") { (cls, stats) ->
+                    "${defectNames.getOrElse(cls) { "Unknown candidate" }} appeared in ${stats.first} detection result(s); highest model confidence ${(stats.second * 100).roundToInt()}%"
+                }
+            }
+            return "Completed inspection session. Analyzed frames: $analyzedFrames. Aggregated candidate findings: $findings. " +
+                "These are automated model candidates, not confirmed defects or a structural safety assessment. " +
+                "Provide a cautious plain-language summary, explain limitations, and give safe next steps."
+        }
     }
 
     private fun showSafetyTips() {
@@ -270,6 +303,7 @@ class MainActivity : ComponentActivity() {
                                 val bitmap = image.toBitmapRgb()
                                 val boxes = activeDetector.detect(bitmap)
                                 bitmap.recycle()
+                                recordScanFrame(boxes)
                                 runOnUiThread {
                                     overlay.setBoxes(boxes)
                                     countText.text = boxes.size.toString() + " DETECTED"

@@ -10,8 +10,11 @@ SurfaceScan is an Android surface-inspection prototype using CameraX for the liv
 - Detection-box overlay and candidate count.
 - Pause/resume scanning and flashlight control (when the device supports a flash unit).
 - Dark inspection interface with a live status indicator.
-- Offline conversational assistant screen powered by LiteRT-LM; users import a compatible `.litertlm` model into app-private storage.
-- The assistant can receive a text summary of the latest analyzed frame when opened from the scanner.
+- Full inspection sessions aggregate candidate detections across analyzed camera frames.
+- **Finish Scan & Get AI Guide** sends the aggregated inspection report to the on-device LiteRT-LM assistant.
+- The local assistant automatically generates a post-scan guide covering candidate findings, uncertainty, and safe next steps, then supports follow-up questions.
+- The ONNX vision model analyzes pixels; the language model receives the text report and does not independently inspect images.
+- Users still need to import a compatible `.litertlm` model into app-private storage before the written guide can be generated.
 
 ## Build
 
@@ -26,7 +29,7 @@ The workflow installs Gradle directly, so a Gradle wrapper is not currently requ
 
 ## Offline language model setup
 
-The assistant runtime is included in the app, but the language model is not bundled in the APK. The initial target model is [Qwen3-0.6B from LiteRT Community](https://huggingface.co/litert-community/Qwen3-0.6B), using the `Qwen3-0.6B.litertlm` dynamic INT8 artifact (about 586 MiB / 614 MB download). Download the exact file from [this model file page](https://huggingface.co/litert-community/Qwen3-0.6B/blob/main/Qwen3-0.6B.litertlm), then from the scanner open **Offline AI Assistant** and import the downloaded `.litertlm` file. The file SHA-256 published by the model host is `c5f39b4191926786c3e6668b62af4d6eb15248dfc7a5348252a9b406f33f2108`. The model is copied to app-private storage; no model download or network permission is required by this implementation. The first version uses the CPU backend for broad compatibility. Performance, memory use, and model compatibility must be measured on the TECNO POVA 7 before calling the assistant production-ready. Check free storage before importing.
+The assistant runtime is included in the app, but the language model is not bundled in the APK. The ONNX vision detector is the image-scanning component; the language model only interprets the aggregated text findings and writes the post-scan guide. The initial target model is [Qwen3-0.6B from LiteRT Community](https://huggingface.co/litert-community/Qwen3-0.6B), using the `Qwen3-0.6B.litertlm` dynamic INT8 artifact (about 586 MiB / 614 MB download). Download the exact file from [this model file page](https://huggingface.co/litert-community/Qwen3-0.6B/blob/main/Qwen3-0.6B.litertlm), then finish a scan, tap **Finish Scan & Get AI Guide**, and import the downloaded `.litertlm` file when prompted. The file SHA-256 published by the model host is `c5f39b4191926786c3e6668b62af4d6eb15248dfc7a5348252a9b406f33f2108`. The model is copied to app-private storage; no model download or network permission is required by this implementation. The first version uses the CPU backend for broad compatibility. Performance, memory use, and model compatibility must be measured on the TECNO POVA 7 before calling the assistant production-ready. Check free storage before importing.
 
 ## Important validation notes
 
@@ -45,3 +48,4 @@ This repository is an integration prototype, not a validated inspection instrume
 3. Correct coordinate mapping for image rotation and PreviewView scale type.
 4. Add representative test images and evaluate precision, recall, and false positives.
 5. Profile inference latency and memory use on target phones.
+6. Validate that the full-session aggregation and automatic guide generation work on the TECNO POVA 7 after importing the local model.
