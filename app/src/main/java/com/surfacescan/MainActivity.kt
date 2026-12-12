@@ -127,7 +127,7 @@ class MainActivity : ComponentActivity() {
         }
         header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
         val live = TextView(this).apply {
-            text = "●  LIVE AI"; setTextColor(0xFF67E8B5.toInt()); textSize = 11f
+            text = "●  LIVE HYBRID"; setTextColor(0xFF67E8B5.toInt()); textSize = 11f
             typeface = Typeface.DEFAULT_BOLD; setPadding(dp(12), dp(8), dp(12), dp(8))
             background = panel(0x333CE6A0, 0xFF3CE6A0.toInt(), 1, 30)
         }
@@ -226,7 +226,7 @@ class MainActivity : ComponentActivity() {
                             latestDetectionSummary = if (boxes.isEmpty()) {
                                 "Captured photo analysis: no candidate regions detected. This does not prove the surface is defect-free."
                             } else {
-                                "Captured photo candidate detections: " + boxes.joinToString { box -> names.getOrElse(box.cls) { "Unknown" } + " (" + (box.score * 100).roundToInt() + "% model confidence)" }
+                                "Captured photo candidate detections: " + boxes.joinToString { box -> names.getOrElse(box.cls) { "Unknown" } + " — " + box.source.name }
                             }
                             updateStatus("PHOTO ANALYSIS COMPLETE • " + boxes.size + " candidate regions")
                         }
@@ -264,7 +264,7 @@ class MainActivity : ComponentActivity() {
                 "No candidate detections were produced across the analyzed frames. This does NOT establish that the surface is defect-free."
             } else {
                 scanFindings.entries.joinToString("; ") { (cls, stats) ->
-                    "${defectNames.getOrElse(cls) { "Unknown candidate" }} appeared in ${stats.first} detection result(s); highest model confidence ${(stats.second * 100).roundToInt()}%"
+                    "${defectNames.getOrElse(cls) { "Unknown candidate" }} appeared in ${stats.first} detection result(s); highest score omitted because AI and classical scores are not comparable"
                 }
             }
             return "Completed hybrid inspection session. Analyzed frames: $analyzedFrames. Image quality: $latestQualitySummary. Aggregated candidate findings: $findings. " +
@@ -331,7 +331,7 @@ class MainActivity : ComponentActivity() {
                                     } else {
                                         "Latest analyzed camera frame candidate detections: " +
                                             boxes.joinToString { box ->
-                                                "${classNames.getOrElse(box.cls) { "Unknown" }} (${(box.score * 100).roundToInt()}% model confidence)"
+                                                "${classNames.getOrElse(box.cls) { "Unknown" }} (${box.source.name} evidence)"
                                             }
                                     }
                                     if (scanning) status.text = "Live inspection • " + boxes.size + " candidate regions"
@@ -348,7 +348,7 @@ class MainActivity : ComponentActivity() {
                 }
                 provider.unbindAll()
                 camera = provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, previewUseCase, stillCapture, analysis)
-                updateStatus("Camera ready • Offline AI inspection")
+                updateStatus("Camera ready • Offline hybrid inspection")
             } catch (e: Exception) {
                 Log.e("SurfaceScan", "Camera setup failed", e)
                 updateStatus("Camera error: " + (e.message ?: "unable to start"))
@@ -386,6 +386,12 @@ private fun ImageProxy.toBitmapRgb(): Bitmap {
 }
 
 internal enum class CandidateSource { ONNX, CLASSICAL, FUSED }
+
+private fun CandidateSource.reportLabel(score: Float): String = when (this) {
+    CandidateSource.ONNX -> "ONNX model score ${(score * 100).roundToInt()}%"
+    CandidateSource.CLASSICAL -> "classical geometry candidate; score is not a probability"
+    CandidateSource.FUSED -> "AI + classical evidence agreement; ONNX score ${(score * 100).roundToInt()}%"
+}
 
 internal data class Box(val x1: Float, val y1: Float, val x2: Float, val y2: Float, val score: Float, val cls: Int, val source: CandidateSource = CandidateSource.ONNX)
 
