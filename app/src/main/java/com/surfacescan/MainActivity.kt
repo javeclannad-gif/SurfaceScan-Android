@@ -155,7 +155,7 @@ class MainActivity : ComponentActivity() {
             setPadding(0, dp(9), 0, dp(15))
         }
         bottom.addView(hint)
-        val assistantButton = control("OPEN OFFLINE AI ASSISTANT").apply {
+        val assistantButton = control("FINISH SCAN & GET AI GUIDE").apply {
             setTextColor(0xFF67E8B5.toInt())
             background = panel(0xFF172B35.toInt(), 0xFF3C806C.toInt(), 1, 14)
             setOnClickListener {
