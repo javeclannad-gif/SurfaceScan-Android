@@ -1,6 +1,7 @@
 package com.surfacescan
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -44,6 +45,7 @@ class MainActivity : ComponentActivity() {
     private val executor = Executors.newSingleThreadExecutor()
     private var detector: OnnxDetector? = null
     private var scanning = true
+    private var latestDetectionSummary = "No scan results are available yet."
     private var camera: Camera? = null
     private var frameBusy = false
 
@@ -127,6 +129,17 @@ class MainActivity : ComponentActivity() {
             setPadding(0, dp(9), 0, dp(15))
         }
         bottom.addView(hint)
+        val assistantButton = control("OPEN OFFLINE AI ASSISTANT").apply {
+            setTextColor(0xFF67E8B5.toInt())
+            background = panel(0xFF172B35.toInt(), 0xFF3C806C.toInt(), 1, 14)
+            setOnClickListener {
+                startActivity(Intent(this@MainActivity, LocalAssistantActivity::class.java)
+                    .putExtra(LocalAssistantActivity.EXTRA_SCAN_CONTEXT, latestDetectionSummary))
+            }
+        }
+        bottom.addView(assistantButton, LinearLayout.LayoutParams(-1, dp(46)).apply {
+            bottomMargin = dp(12)
+        })
         val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val torch = control("FLASHLIGHT")
         torch.setOnClickListener {
@@ -195,6 +208,15 @@ class MainActivity : ComponentActivity() {
                                 runOnUiThread {
                                     overlay.setBoxes(boxes)
                                     countText.text = boxes.size.toString() + " DETECTED"
+                                    val classNames = listOf("Crack", "Water damage", "Material loss", "Corrosion", "Bulging")
+                                    latestDetectionSummary = if (boxes.isEmpty()) {
+                                        "The latest analyzed camera frame has no candidate detections."
+                                    } else {
+                                        "Latest analyzed camera frame candidate detections: " +
+                                            boxes.joinToString { box ->
+                                                "${classNames.getOrElse(box.cls) { "Unknown" }} (${(box.score * 100).roundToInt()}% model confidence)"
+                                            }
+                                    }
                                     if (scanning) status.text = "Live inspection • " + boxes.size + " candidate regions"
                                 }
                             }
