@@ -118,15 +118,17 @@ class LocalAssistantActivity : ComponentActivity() {
                 if (displayName != null && !displayName.endsWith(".litertlm", ignoreCase = true)) {
                     throw IllegalArgumentException("Choose a .litertlm model file.")
                 }
+                releaseModel()
                 val temp = File(filesDir, "assistant_model.importing")
+                temp.delete()
                 contentResolver.openInputStream(uri)?.use { input ->
                     temp.outputStream().buffered().use { output -> input.copyTo(output) }
                 } ?: throw IllegalStateException("Could not open the selected file.")
                 if (temp.length() == 0L) throw IllegalStateException("The selected model file is empty.")
-                if (!temp.renameTo(modelFile)) {
-                    modelFile.delete()
-                    if (!temp.renameTo(modelFile)) throw IllegalStateException("Could not save the model file.")
+                if (modelFile.exists() && !modelFile.delete()) {
+                    throw IllegalStateException("Could not replace the previous model file.")
                 }
+                if (!temp.renameTo(modelFile)) throw IllegalStateException("Could not save the model file.")
                 runOnUiThread {
                     transcript.text = "Model imported: ${displayName ?: "local model"}\n"
                     setStatus("Model imported. Initializing offline inference…")
@@ -150,15 +152,15 @@ class LocalAssistantActivity : ComponentActivity() {
         try {
             conversation?.close()
             engine?.close()
-            val newEngine = Engine(
+            val candidateEngine = Engine(
                 EngineConfig(
                     modelPath = modelFile.absolutePath,
                     backend = Backend.CPU(),
                     cacheDir = cacheDir.absolutePath
                 )
             )
-            newEngine.initialize()
-            val newConversation = newEngine.createConversation(
+            candidateEngine.initialize()
+            val newConversation = candidateEngine.createConversation(
                 ConversationConfig(
                     systemInstruction = Contents.of(
                         "You are SurfaceScan AI, an offline surface-inspection assistant. " +
@@ -169,7 +171,7 @@ class LocalAssistantActivity : ComponentActivity() {
                     samplerConfig = SamplerConfig(topK = 20, topP = 0.9, temperature = 0.35)
                 )
             )
-            engine = newEngine
+            engine = candidateEngine
             conversation = newConversation
             runOnUiThread {
                 setStatus("LOCAL AI READY • CPU backend • Offline")
@@ -214,10 +216,20 @@ class LocalAssistantActivity : ComponentActivity() {
         if (::status.isInitialized) runOnUiThread { status.text = message }
     }
 
+    private fun releaseModel() {
+        conversation?.let {
+            it.close()
+            conversation = null
+        }
+        engine?.let {
+            it.close()
+            engine = null
+        }
+    }
+
     override fun onDestroy() {
         worker.execute {
-            try { conversation?.close() } catch (_: Exception) { }
-            try { engine?.close() } catch (_: Exception) { }
+            try { releaseModel() } catch (_: Exception) { }
         }
         worker.shutdown()
         super.onDestroy()
