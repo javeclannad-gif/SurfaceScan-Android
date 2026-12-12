@@ -1,51 +1,45 @@
-# SurfaceScan Android
+# SurfaceScan Android — Hybrid Vision
 
-SurfaceScan is an Android surface-inspection prototype using CameraX for the live camera feed and ONNX Runtime for on-device inference.
+SurfaceScan is an offline-first Android surface-inspection prototype. The hybrid pipeline combines an ONNX detector with classical OpenCV image analysis and deterministic inspection guidance.
 
-## Current app features
+## Hybrid architecture
 
-- Live rear-camera preview and frame analysis.
-- ONNX model loaded from `app/src/main/assets/SurfaceScan.onnx`.
-- Offline inference after the model is loaded.
-- Detection-box overlay and candidate count.
-- Pause/resume scanning and flashlight control (when the device supports a flash unit).
-- Dark inspection interface with a live status indicator.
-- Full inspection sessions aggregate candidate detections across analyzed camera frames.
-- **Finish Scan & Get AI Guide** sends the aggregated inspection report to the on-device LiteRT-LM assistant.
-- The local assistant automatically generates a post-scan guide covering candidate findings, uncertainty, and safe next steps, then supports follow-up questions.
-- The ONNX vision model analyzes pixels; the language model receives the text report and does not independently inspect images.
-- Users still need to import a compatible `.litertlm` model into app-private storage before the written guide can be generated.
+1. **CameraX capture** supplies live frames and high-resolution photographs.
+2. **Image-quality analysis** checks approximate brightness and sharpness and reports capture warnings.
+3. **ONNX inference** identifies learned candidate patterns using the bundled `SurfaceScan.onnx` model.
+4. **Classical OpenCV analysis** uses grayscale conversion, CLAHE, blur reduction, Canny edges, morphology and contour geometry to identify crack-like line candidates.
+5. **Evidence fusion** marks spatially overlapping AI and classical candidates as corroborated while retaining disagreements.
+6. **Inspection reporting** summarizes candidate evidence and limitations. The optional LiteRT-LM assistant remains a text-only report explainer; it does not inspect images.
+
+All image analysis runs locally. No image upload or runtime model download is required.
+
+## Current classical-analysis scope
+
+The first classical analyzer is intentionally limited to **crack-like line candidates**. It is not a general defect classifier. Its geometric score is a ranking heuristic, not a probability. Shadows, grout lines, scratches, seams, textures and reflections can produce false positives. The analyzer must be tuned and evaluated using labelled images before it is treated as dependable.
+
+The image-quality checks are advisory and do not prevent a scan. Low light, very bright exposure or possible blur can reduce the usefulness of either analysis branch.
 
 ## Build
 
-The GitHub Actions workflow builds a debug APK with Java 17, Android SDK 35, and Gradle 8.9. It runs for pushes to `main`, pull requests targeting `main`, and manual workflow dispatches.
+The GitHub Actions workflow builds a debug APK with Java 17, Android SDK 35 and Gradle 8.9. It runs for pushes to `main`, pull requests targeting `main`, and manual workflow dispatches.
 
 1. Open the Actions tab.
 2. Select **Build SurfaceScan Android APK**.
 3. Open a successful run.
 4. Download the `SurfaceScan-debug-apk` artifact.
 
-The workflow installs Gradle directly, so a Gradle wrapper is not currently required for CI.
+## Model requirements still to verify
 
-## Offline language model setup
+The ONNX decoder currently assumes YOLO-style output shaped `[1,9,8400]` or `[1,8400,9]`, with four box values and five class scores. It currently stretches images to 640 × 640. Confirm the actual model input/output names, tensor shapes, class order, normalization and resize/letterbox behavior before relying on detections.
 
-The assistant runtime is included in the app, but the language model is not bundled in the APK. The ONNX vision detector is the image-scanning component; the language model only interprets the aggregated text findings and writes the post-scan guide. The initial target model is [Qwen3-0.6B from LiteRT Community](https://huggingface.co/litert-community/Qwen3-0.6B), using the `Qwen3-0.6B.litertlm` dynamic INT8 artifact (about 586 MiB / 614 MB download). Download the exact file from [this model file page](https://huggingface.co/litert-community/Qwen3-0.6B/blob/main/Qwen3-0.6B.litertlm), then finish a scan, tap **Finish Scan & Get AI Guide**, and import the downloaded `.litertlm` file when prompted. The file SHA-256 published by the model host is `c5f39b4191926786c3e6668b62af4d6eb15248dfc7a5348252a9b406f33f2108`. The model is copied to app-private storage; no model download or network permission is required by this implementation. The first version uses the CPU backend for broad compatibility. Performance, memory use, and model compatibility must be measured on the TECNO POVA 7 before calling the assistant production-ready. Check free storage before importing.
+Preview crop, rotation and overlay coordinate mapping also require device validation. The current hybrid branch does not claim to have solved these remaining geometry/model-contract issues.
 
-## Important validation notes
+## Validation status
 
-This repository is an integration prototype, not a validated inspection instrument.
+A successful CI build verifies compilation and packaging only. It does not establish detection accuracy or safety. Test with labelled photos containing cracks and hard negatives such as grout, shadows, scratches and textured flooring. Track precision, recall, false positives, missed findings, latency and memory use on the TECNO POVA 7.
 
-- The current decoder assumes YOLO-style output shaped `[1,9,8400]` or `[1,8400,9]`, with four box values and five class scores. Confirm the actual ONNX input/output names, shapes, class order, and preprocessing before relying on detections.
-- Input frames are resized directly to 640 × 640. This is not letterbox preprocessing, and overlay alignment can be approximate.
-- Camera rotation and preview crop alignment need device testing.
-- The app's displayed detections are model candidates, not verified structural diagnoses. Confirm findings with an appropriate inspection process.
-- A successful CI build confirms compilation and artifact packaging only; it does not validate detection accuracy, inference speed, or compatibility with every Android device.
+SurfaceScan reports **possible findings**, not confirmed defects or structural safety assessments. A phone image cannot establish hidden moisture, confirm mold, or certify structural integrity. Keep clear of unstable or hazardous areas and seek qualified assessment for structural cracks, active leaks, electrical hazards or extensive suspected mold.
 
-## Next engineering checks
+## Offline language assistant
 
-1. Inspect the ONNX graph and confirm input/output tensor metadata.
-2. Implement model-specific preprocessing and output decoding.
-3. Correct coordinate mapping for image rotation and PreviewView scale type.
-4. Add representative test images and evaluate precision, recall, and false positives.
-5. Profile inference latency and memory use on target phones.
-6. Validate that the full-session aggregation and automatic guide generation work on the TECNO POVA 7 after importing the local model.
+The existing local assistant is optional and receives the text inspection summary only. The vision pipeline works without importing a language model. Check free storage and device performance before choosing to install a large optional language model.

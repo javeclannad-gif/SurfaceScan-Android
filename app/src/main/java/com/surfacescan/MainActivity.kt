@@ -32,6 +32,7 @@ import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
+import org.opencv.android.OpenCVLoader
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import java.nio.FloatBuffer
@@ -49,6 +50,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var scanButton: TextView
     private val executor = Executors.newSingleThreadExecutor()
     private var detector: OnnxDetector? = null
+    private var classicalCrackAnalyzer: ClassicalCrackAnalyzer? = null
+    private val qualityAnalyzer = ImageQualityAnalyzer()
+    private var latestQualitySummary = "Image quality has not been assessed yet."
     private var scanning = true
     private var latestDetectionSummary = "No scan results are available yet."
     private var camera: Camera? = null
@@ -66,11 +70,17 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         buildInterface()
-        updateStatus("Loading offline AI model…")
+        updateStatus("Loading offline hybrid inspection engines…")
         executor.execute {
             try {
                 detector = OnnxDetector(this)
-                updateStatus("AI model ready • Live inspection")
+                val openCvReady = OpenCVLoader.initLocal()
+                if (openCvReady) {
+                    classicalCrackAnalyzer = ClassicalCrackAnalyzer()
+                    updateStatus("Hybrid engines ready • AI + classical vision")
+                } else {
+                    updateStatus("ONNX ready • classical vision unavailable")
+                }
             } catch (e: Exception) {
                 Log.e("SurfaceScan", "Model initialization failed", e)
                 updateStatus("Model error: " + (e.message ?: "initialization failed"))
@@ -207,7 +217,7 @@ class MainActivity : ComponentActivity() {
                     try {
                         val bitmap = BitmapFactory.decodeFile(photoFile.absolutePath) ?: throw IllegalStateException("Captured image could not be opened.")
                         val activeDetector = detector ?: run { bitmap.recycle(); throw IllegalStateException("The ONNX detector is not ready yet.") }
-                        val boxes = activeDetector.detect(bitmap)
+                        val boxes = analyzeHybrid(bitmap)
                         bitmap.recycle(); photoFile.delete()
                         recordScanFrame(boxes)
                         runOnUiThread {
@@ -225,6 +235,14 @@ class MainActivity : ComponentActivity() {
             }
             override fun onError(exception: ImageCaptureException) { photoFile.delete(); updateStatus("Photo capture failed: " + (exception.message ?: "camera error")) }
         })
+    }
+
+    private fun analyzeHybrid(bitmap: Bitmap): List<Box> {
+        val quality = qualityAnalyzer.analyze(bitmap)
+        latestQualitySummary = quality.summary
+        val modelCandidates = detector?.detect(bitmap).orEmpty()
+        val classicalCandidates = classicalCrackAnalyzer?.analyze(bitmap).orEmpty()
+        return EvidenceFusionEngine.fuse(modelCandidates, classicalCandidates)
     }
 
     private fun recordScanFrame(boxes: List<Box>) {
@@ -249,7 +267,7 @@ class MainActivity : ComponentActivity() {
                     "${defectNames.getOrElse(cls) { "Unknown candidate" }} appeared in ${stats.first} detection result(s); highest model confidence ${(stats.second * 100).roundToInt()}%"
                 }
             }
-            return "Completed inspection session. Analyzed frames: $analyzedFrames. Aggregated candidate findings: $findings. " +
+            return "Completed hybrid inspection session. Analyzed frames: $analyzedFrames. Image quality: $latestQualitySummary. Aggregated candidate findings: $findings. " +
                 "These are automated model candidates, not confirmed defects or a structural safety assessment. " +
                 "Provide a cautious plain-language summary, explain limitations, and give safe next steps."
         }
@@ -301,7 +319,7 @@ class MainActivity : ComponentActivity() {
                             val activeDetector = detector
                             if (activeDetector != null) {
                                 val bitmap = image.toBitmapRgb()
-                                val boxes = activeDetector.detect(bitmap)
+                                val boxes = analyzeHybrid(bitmap)
                                 bitmap.recycle()
                                 recordScanFrame(boxes)
                                 runOnUiThread {
@@ -367,7 +385,9 @@ private fun ImageProxy.toBitmapRgb(): Bitmap {
     return output
 }
 
-private data class Box(val x1: Float, val y1: Float, val x2: Float, val y2: Float, val score: Float, val cls: Int)
+internal enum class CandidateSource { ONNX, CLASSICAL, FUSED }
+
+internal data class Box(val x1: Float, val y1: Float, val x2: Float, val y2: Float, val score: Float, val cls: Int, val source: CandidateSource = CandidateSource.ONNX)
 
 private class OnnxDetector(context: MainActivity) : AutoCloseable {
     private val env = OrtEnvironment.getEnvironment()
@@ -451,7 +471,8 @@ private class DetectionOverlay(context: android.content.Context) : View(context)
             paint.style = Paint.Style.STROKE; paint.strokeWidth = 4f; paint.color = 0xFF67E8B5.toInt()
             canvas.drawRoundRect(rect, 10f, 10f, paint)
             paint.style = Paint.Style.FILL; paint.textSize = 28f; paint.typeface = Typeface.DEFAULT_BOLD
-            val label = labels.getOrElse(box.cls) { "Defect" } + "  " + (box.score * 100).roundToInt() + "%"
+            val sourceTag = when (box.source) { CandidateSource.ONNX -> "AI"; CandidateSource.CLASSICAL -> "CV"; CandidateSource.FUSED -> "AI + CV" }
+            val label = labels.getOrElse(box.cls) { "Candidate" } + "  " + sourceTag + if (box.source == CandidateSource.CLASSICAL) "" else "  " + (box.score * 100).roundToInt() + "%"
             val labelTop = max(0f, rect.top - 40f)
             paint.color = 0xDD102B35.toInt()
             canvas.drawRoundRect(RectF(rect.left, labelTop, rect.left + paint.measureText(label) + 22f, labelTop + 36f), 8f, 8f, paint)
