@@ -7,169 +7,334 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.util.Log
+import android.util.Size
+import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
-import androidx.camera.core.Preview
 import androidx.camera.core.ImageProxy
+import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
+import ai.onnxruntime.OrtEnvironment
+import ai.onnxruntime.OrtSession
 import java.nio.FloatBuffer
 import java.util.concurrent.Executors
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
-import ai.onnxruntime.OrtEnvironment
-import ai.onnxruntime.OrtSession
 
 class MainActivity : ComponentActivity() {
     private lateinit var preview: PreviewView
     private lateinit var overlay: DetectionOverlay
     private lateinit var status: TextView
+    private lateinit var countText: TextView
+    private lateinit var scanButton: TextView
     private val executor = Executors.newSingleThreadExecutor()
     private var detector: OnnxDetector? = null
-    private var lastBoxes: List<Box> = emptyList()
+    private var scanning = true
+    private var camera: Camera? = null
     private var frameBusy = false
 
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) startCamera() else status.text = "Camera permission required"
+        if (granted) startCamera() else updateStatus("Camera permission is required")
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val root = FrameLayout(this)
+        buildInterface()
+        updateStatus("Loading offline AI model…")
+        executor.execute {
+            try {
+                detector = OnnxDetector(this)
+                updateStatus("AI model ready • Live inspection")
+            } catch (e: Exception) {
+                Log.e("SurfaceScan", "Model initialization failed", e)
+                updateStatus("Model error: " + (e.message ?: "initialization failed"))
+            }
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            startCamera()
+        } else permission.launch(Manifest.permission.CAMERA)
+    }
+
+    private fun buildInterface() {
+        val root = FrameLayout(this).apply { setBackgroundColor(Color.rgb(8, 15, 24)) }
         preview = PreviewView(this).apply { scaleType = PreviewView.ScaleType.FILL_CENTER }
         overlay = DetectionOverlay(this)
+        root.addView(preview, FrameLayout.LayoutParams(-1, -1))
+        root.addView(overlay, FrameLayout.LayoutParams(-1, -1))
+
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(16), dp(20), dp(14))
+            background = panel(0xE6101D2B.toInt(), 0xE6101D2B.toInt(), 0, 20)
+        }
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val brand = TextView(this).apply {
+            text = "SURFACE\nSCAN"
+            setTextColor(Color.WHITE); textSize = 17f
+            typeface = Typeface.create("sans-serif-black", Typeface.BOLD); letterSpacing = .08f
+        }
+        header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
+        val live = TextView(this).apply {
+            text = "●  LIVE AI"; setTextColor(0xFF67E8B5.toInt()); textSize = 11f
+            typeface = Typeface.DEFAULT_BOLD; setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = panel(0x333CE6A0, 0xFF3CE6A0.toInt(), 1, 30)
+        }
+        header.addView(live)
+        top.addView(header)
         status = TextView(this).apply {
-            text = "SurfaceScan • loading model"
-            setTextColor(Color.WHITE); textSize = 16f
-            setBackgroundColor(0x990D1720.toInt()); setPadding(24,18,24,18)
+            text = "Preparing camera…"; setTextColor(0xFFD1DCE8.toInt())
+            textSize = 12f; setPadding(0, dp(12), 0, 0)
         }
-        root.addView(preview, FrameLayout.LayoutParams(-1,-1))
-        root.addView(overlay, FrameLayout.LayoutParams(-1,-1))
-        root.addView(status, FrameLayout.LayoutParams(-1, FrameLayout.LayoutParams.WRAP_CONTENT))
+        top.addView(status)
+        val topParams = FrameLayout.LayoutParams(-1, -2, Gravity.TOP)
+        topParams.setMargins(dp(12), dp(12), dp(12), 0)
+        root.addView(top, topParams)
+
+        val bottom = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(16), dp(18), dp(18))
+            background = panel(0xF0111E2C.toInt(), 0xFF26384A.toInt(), 1, 22)
+        }
+        val summary = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val heading = TextView(this).apply {
+            text = "INSPECTION SUMMARY"; setTextColor(0xFF9EB0C3.toInt())
+            textSize = 10f; typeface = Typeface.DEFAULT_BOLD; letterSpacing = .12f
+        }
+        summary.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
+        countText = TextView(this).apply {
+            text = "0 DETECTED"; setTextColor(0xFF67E8B5.toInt())
+            textSize = 11f; typeface = Typeface.DEFAULT_BOLD
+        }
+        summary.addView(countText)
+        bottom.addView(summary)
+        val hint = TextView(this).apply {
+            text = "Aim at a surface. Candidate regions appear as detection boxes."
+            setTextColor(0xFFB8C6D5.toInt()); textSize = 12f
+            setPadding(0, dp(9), 0, dp(15))
+        }
+        bottom.addView(hint)
+        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val torch = control("FLASHLIGHT")
+        torch.setOnClickListener {
+            val activeCamera = camera
+            if (activeCamera?.cameraInfo?.hasFlashUnit() == true) {
+                val enabled = activeCamera.cameraInfo.torchState.value != androidx.camera.core.TorchState.ON
+                activeCamera.cameraControl.enableTorch(enabled)
+                torch.text = if (enabled) "FLASHLIGHT ON" else "FLASHLIGHT"
+            } else updateStatus("Flashlight unavailable on this device")
+        }
+        scanButton = control("PAUSE SCAN").apply {
+            setTextColor(0xFF081816.toInt())
+            background = panel(0xFF67E8B5.toInt(), 0xFF67E8B5.toInt(), 0, 14)
+        }
+        scanButton.setOnClickListener {
+            scanning = !scanning
+            scanButton.text = if (scanning) "PAUSE SCAN" else "RESUME SCAN"
+            if (!scanning) overlay.setBoxes(emptyList())
+            updateStatus(if (scanning) "Live inspection resumed" else "Inspection paused")
+        }
+        controls.addView(torch, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(10) })
+        controls.addView(scanButton, LinearLayout.LayoutParams(0, dp(48), 1f))
+        bottom.addView(controls)
+        val bottomParams = FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM)
+        bottomParams.setMargins(dp(12), 0, dp(12), dp(14))
+        root.addView(bottom, bottomParams)
         setContentView(root)
-        executor.execute {
-            try { detector = OnnxDetector(this); runOnUiThread { status.text = "SurfaceScan • model ready" } }
-            catch (e: Exception) { Log.e("SurfaceScan", "Model init", e); runOnUiThread { status.text = "Model error: ${e.message}" } }
+    }
+
+    private fun control(label: String) = TextView(this).apply {
+        text = label; gravity = Gravity.CENTER; textSize = 11f; letterSpacing = .06f
+        typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE)
+        background = panel(0xFF26384A.toInt(), 0xFF40556B.toInt(), 1, 14)
+    }
+
+    private fun panel(fill: Int, stroke: Int, strokeWidth: Int, radius: Int) =
+        GradientDrawable().apply {
+            setColor(fill); cornerRadius = dp(radius).toFloat()
+            if (strokeWidth > 0) setStroke(dp(strokeWidth), stroke)
         }
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) startCamera()
-        else permission.launch(Manifest.permission.CAMERA)
+
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
+
+    private fun updateStatus(message: String) {
+        if (::status.isInitialized) runOnUiThread { status.text = message }
     }
 
     private fun startCamera() {
-        val providerFuture = ProcessCameraProvider.getInstance(this)
-        providerFuture.addListener({
-            val provider = providerFuture.get()
-            val previewUseCase = Preview.Builder().build().also { it.setSurfaceProvider(preview.surfaceProvider) }
-            val analysis = ImageAnalysis.Builder().setTargetResolution(android.util.Size(640,480))
-                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
-            analysis.setAnalyzer(executor) { image ->
-                if (frameBusy) image.close() else {
-                    frameBusy = true
-                    try {
-                        val d = detector
-                        if (d != null) {
-                            val bitmap = image.toBitmapRgb()
-                            val boxes = d.detect(bitmap)
-                            lastBoxes = boxes
-                            runOnUiThread { overlay.setBoxes(boxes); status.text = "SurfaceScan • ${boxes.size} detections" }
-                            bitmap.recycle()
+        val future = ProcessCameraProvider.getInstance(this)
+        future.addListener({
+            try {
+                val provider = future.get()
+                val previewUseCase = Preview.Builder().build().also { it.setSurfaceProvider(preview.surfaceProvider) }
+                val analysis = ImageAnalysis.Builder().setTargetResolution(Size(640, 480))
+                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
+                analysis.setAnalyzer(executor) { image ->
+                    if (!scanning || frameBusy) image.close()
+                    else {
+                        frameBusy = true
+                        try {
+                            val activeDetector = detector
+                            if (activeDetector != null) {
+                                val bitmap = image.toBitmapRgb()
+                                val boxes = activeDetector.detect(bitmap)
+                                bitmap.recycle()
+                                runOnUiThread {
+                                    overlay.setBoxes(boxes)
+                                    countText.text = boxes.size.toString() + " DETECTED"
+                                    if (scanning) status.text = "Live inspection • " + boxes.size + " candidate regions"
+                                }
+                            }
+                        } catch (e: Exception) {
+                            Log.e("SurfaceScan", "Inference failed", e)
+                            updateStatus("Inference issue • verify ONNX model compatibility")
+                        } finally {
+                            image.close()
+                            frameBusy = false
                         }
-                    } catch (e: Exception) { Log.e("SurfaceScan", "Frame inference failed", e) }
-                    finally { image.close(); frameBusy = false }
+                    }
                 }
+                provider.unbindAll()
+                camera = provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, previewUseCase, analysis)
+                updateStatus("Camera ready • Offline AI inspection")
+            } catch (e: Exception) {
+                Log.e("SurfaceScan", "Camera setup failed", e)
+                updateStatus("Camera error: " + (e.message ?: "unable to start"))
             }
-            try { provider.unbindAll(); provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, previewUseCase, analysis) }
-            catch (e: Exception) { Log.e("SurfaceScan", "Camera binding failed", e); status.text = "Camera error: ${e.message}" }
         }, ContextCompat.getMainExecutor(this))
     }
-    override fun onDestroy() { super.onDestroy(); executor.shutdown(); detector?.close() }
+
+    override fun onDestroy() {
+        camera?.cameraControl?.enableTorch(false)
+        detector?.close()
+        executor.shutdown()
+        super.onDestroy()
+    }
 }
 
 private fun ImageProxy.toBitmapRgb(): Bitmap {
-    val w=width; val h=height; val y=planes[0]; val u=planes[1]; val v=planes[2]
-    val out=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
-    val rowY=y.rowStride; val pixY=y.pixelStride; val rowU=u.rowStride; val pixU=u.pixelStride; val rowV=v.rowStride; val pixV=v.pixelStride
-    val yy=y.buffer; val uu=u.buffer; val vv=v.buffer
-    val pixels=IntArray(w*h)
+    val w = width; val h = height
+    val y = planes[0]; val u = planes[1]; val v = planes[2]
+    val output = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    val pixels = IntArray(w * h)
+    val yy = y.buffer; val uu = u.buffer; val vv = v.buffer
     for (j in 0 until h) for (i in 0 until w) {
-        val Y=yy.get(j*rowY+i*pixY).toInt() and 255
-        val U=(uu.get((j/2)*rowU+(i/2)*pixU).toInt() and 255)-128
-        val V=(vv.get((j/2)*rowV+(i/2)*pixV).toInt() and 255)-128
-        val c=max(0,Y-16)*1192; val r=(c+1634*V).shr(10).coerceIn(0,255); val g=(c-833*V-400*U).shr(10).coerceIn(0,255); val b=(c+2066*U).shr(10).coerceIn(0,255)
-        pixels[j*w+i]=Color.rgb(r,g,b)
+        val luminance = (yy.get(j * y.rowStride + i * y.pixelStride).toInt() and 255)
+        val chromaU = (uu.get((j / 2) * u.rowStride + (i / 2) * u.pixelStride).toInt() and 255) - 128
+        val chromaV = (vv.get((j / 2) * v.rowStride + (i / 2) * v.pixelStride).toInt() and 255) - 128
+        val c = max(0, luminance - 16) * 1192
+        val red = (c + 1634 * chromaV).shr(10).coerceIn(0, 255)
+        val green = (c - 833 * chromaV - 400 * chromaU).shr(10).coerceIn(0, 255)
+        val blue = (c + 2066 * chromaU).shr(10).coerceIn(0, 255)
+        pixels[j * w + i] = Color.rgb(red, green, blue)
     }
-    out.setPixels(pixels,0,w,0,0,w,h); return out
+    output.setPixels(pixels, 0, w, 0, 0, w, h)
+    return output
 }
 
-private data class Box(val x1:Float,val y1:Float,val x2:Float,val y2:Float,val score:Float,val cls:Int)
+private data class Box(val x1: Float, val y1: Float, val x2: Float, val y2: Float, val score: Float, val cls: Int)
 
 private class OnnxDetector(context: MainActivity) : AutoCloseable {
-    private val env=OrtEnvironment.getEnvironment()
+    private val env = OrtEnvironment.getEnvironment()
     private val session: OrtSession
-    private val names=arrayOf("crack","water_damage","surface_material_loss","corrosion","bulging")
     init {
-        val bytes=context.assets.open("SurfaceScan.onnx").use { it.readBytes() }
-        session=env.createSession(bytes, OrtSession.SessionOptions())
+        val model = context.assets.open("SurfaceScan.onnx").use { it.readBytes() }
+        session = env.createSession(model, OrtSession.SessionOptions())
     }
+
     fun detect(bitmap: Bitmap): List<Box> {
-        val size=640; val scaled=Bitmap.createScaledBitmap(bitmap,size,size,true)
-        val data=FloatArray(3*size*size); val pix=IntArray(size*size); scaled.getPixels(pix,0,size,0,0,size,size)
-        for (p in pix.indices) { data[p]=(Color.red(pix[p])/255f); data[size*size+p]=(Color.green(pix[p])/255f); data[2*size*size+p]=(Color.blue(pix[p])/255f) }
-        scaled.recycle()
-        val tensor=ai.onnxruntime.OnnxTensor.createTensor(env, java.nio.FloatBuffer.wrap(data), longArrayOf(1,3,size.toLong(),size.toLong()))
-        val result=session.run(mapOf(session.inputNames.iterator().next() to tensor))
-        try {
-            val output=result.get(0).value
-            return decode(output)
-        } finally { tensor.close(); result.close() }
-    }
-    private fun decode(raw: Any): List<Box> {
-        // Expected common YOLO export: [1, 9, 8400] or [1, 8400, 9] (4 box values + 5 class scores).
-        val a=raw as? Array<*> ?: return emptyList()
-        val batch=a.firstOrNull() as? Array<*> ?: return emptyList()
-        val rows: Array<*>; val transposed: Boolean
-        if (batch.size==9 && batch.firstOrNull() is FloatArray) { rows=batch; transposed=true }
-        else if (batch.firstOrNull() is FloatArray) { rows=batch; transposed=false }
-        else return emptyList()
-        val n=if(transposed) (rows[0] as FloatArray).size else rows.size
-        val f=if(transposed) rows.size else (rows[0] as FloatArray).size
-        if(f<9) return emptyList()
-        fun value(i:Int,j:Int):Float = if(transposed) (rows[j] as FloatArray)[i] else (rows[i] as FloatArray)[j]
-        val candidates=ArrayList<Box>()
-        for(i in 0 until n) {
-            var cls=-1; var score=0f
-            for(c in 0 until 5) { val s=value(i,4+c); if(s>score){score=s;cls=c} }
-            if(score<0.35f || cls<0) continue
-            val cx=value(i,0); val cy=value(i,1); val w=value(i,2); val h=value(i,3)
-            candidates.add(Box((cx-w/2).coerceIn(0f,640f),(cy-h/2).coerceIn(0f,640f),(cx+w/2).coerceIn(0f,640f),(cy+h/2).coerceIn(0f,640f),score,cls))
+        val size = 640
+        val scaled = Bitmap.createScaledBitmap(bitmap, size, size, true)
+        val data = FloatArray(3 * size * size)
+        val pixels = IntArray(size * size)
+        scaled.getPixels(pixels, 0, size, 0, 0, size, size)
+        for (p in pixels.indices) {
+            data[p] = Color.red(pixels[p]) / 255f
+            data[size * size + p] = Color.green(pixels[p]) / 255f
+            data[2 * size * size + p] = Color.blue(pixels[p]) / 255f
         }
-        return nms(candidates,0.45f).take(30)
+        scaled.recycle()
+        val tensor = ai.onnxruntime.OnnxTensor.createTensor(env, FloatBuffer.wrap(data), longArrayOf(1, 3, 640, 640))
+        val result = session.run(mapOf(session.inputNames.iterator().next() to tensor))
+        try { return decode(result.get(0).value) }
+        finally { tensor.close(); result.close() }
     }
-    private fun nms(boxes:List<Box>,threshold:Float):List<Box> {
-        val out=ArrayList<Box>(); val pending=boxes.sortedByDescending{it.score}.toMutableList()
-        while(pending.isNotEmpty() && out.size<100) { val best=pending.removeAt(0); out.add(best); pending.removeAll { it.cls==best.cls && iou(it,best)>threshold } }
-        return out
+
+    private fun decode(raw: Any): List<Box> {
+        // Current decoder assumption: YOLO-style [1,9,8400] or [1,8400,9], with five classes.
+        val batch = (raw as? Array<*>)?.firstOrNull() as? Array<*> ?: return emptyList()
+        val transposed: Boolean
+        val rows: Array<*>
+        if (batch.size == 9 && batch.firstOrNull() is FloatArray) { rows = batch; transposed = true }
+        else if (batch.firstOrNull() is FloatArray) { rows = batch; transposed = false }
+        else return emptyList()
+        val count = if (transposed) (rows[0] as FloatArray).size else rows.size
+        val features = if (transposed) rows.size else (rows[0] as FloatArray).size
+        if (features < 9) return emptyList()
+        fun value(i: Int, j: Int) = if (transposed) (rows[j] as FloatArray)[i] else (rows[i] as FloatArray)[j]
+        val candidates = ArrayList<Box>()
+        for (i in 0 until count) {
+            var cls = -1; var score = 0f
+            for (c in 0 until 5) {
+                val candidate = value(i, 4 + c)
+                if (candidate > score) { score = candidate; cls = c }
+            }
+            if (score < .35f || cls < 0) continue
+            val cx = value(i, 0); val cy = value(i, 1); val bw = value(i, 2); val bh = value(i, 3)
+            candidates.add(Box((cx - bw / 2).coerceIn(0f, 640f), (cy - bh / 2).coerceIn(0f, 640f),
+                (cx + bw / 2).coerceIn(0f, 640f), (cy + bh / 2).coerceIn(0f, 640f), score, cls))
+        }
+        val pending = candidates.sortedByDescending { it.score }.toMutableList()
+        val output = ArrayList<Box>()
+        while (pending.isNotEmpty() && output.size < 30) {
+            val best = pending.removeAt(0); output.add(best)
+            pending.removeAll { it.cls == best.cls && iou(it, best) > .45f }
+        }
+        return output
     }
-    private fun iou(a:Box,b:Box):Float { val x=max(0f,min(a.x2,b.x2)-max(a.x1,b.x1)); val y=max(0f,min(a.y2,b.y2)-max(a.y1,b.y1)); val inter=x*y; val union=(a.x2-a.x1)*(a.y2-a.y1)+(b.x2-b.x1)*(b.y2-b.y1)-inter; return if(union<=0)0f else inter/union }
-    override fun close(){session.close()}
+
+    private fun iou(a: Box, b: Box): Float {
+        val width = max(0f, min(a.x2, b.x2) - max(a.x1, b.x1))
+        val height = max(0f, min(a.y2, b.y2) - max(a.y1, b.y1))
+        val intersection = width * height
+        val union = (a.x2 - a.x1) * (a.y2 - a.y1) + (b.x2 - b.x1) * (b.y2 - b.y1) - intersection
+        return if (union <= 0f) 0f else intersection / union
+    }
+    override fun close() { session.close() }
 }
 
-private class DetectionOverlay(context: android.content.Context): View(context) {
-    private val paint=Paint(Paint.ANTI_ALIAS_FLAG)
-    private var boxes:List<Box> = emptyList()
-    private val labels=arrayOf("Crack","Water damage","Material loss","Corrosion","Bulging")
-    fun setBoxes(value:List<Box>){boxes=value;invalidate()}
-    override fun onDraw(canvas:Canvas){super.onDraw(canvas); val sx=width/640f; val sy=height/640f
-        paint.style=Paint.Style.STROKE; paint.strokeWidth=5f; paint.color=Color.GREEN
-        for(b in boxes){val rect=RectF(b.x1*sx,b.y1*sy,b.x2*sx,b.y2*sy); canvas.drawRect(rect,paint); paint.style=Paint.Style.FILL; paint.textSize=36f; canvas.drawText("${labels.getOrElse(b.cls){"Defect"}} ${(b.score*100).roundToInt()}%",rect.left, max(36f,rect.top-8),paint);paint.style=Paint.Style.STROKE}
+private class DetectionOverlay(context: android.content.Context) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var boxes: List<Box> = emptyList()
+    private val labels = arrayOf("Crack", "Water damage", "Material loss", "Corrosion", "Bulging")
+    fun setBoxes(value: List<Box>) { boxes = value; invalidate() }
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val sx = width / 640f; val sy = height / 640f
+        for (box in boxes) {
+            val rect = RectF(box.x1 * sx, box.y1 * sy, box.x2 * sx, box.y2 * sy)
+            paint.style = Paint.Style.STROKE; paint.strokeWidth = 4f; paint.color = 0xFF67E8B5.toInt()
+            canvas.drawRoundRect(rect, 10f, 10f, paint)
+            paint.style = Paint.Style.FILL; paint.textSize = 28f; paint.typeface = Typeface.DEFAULT_BOLD
+            val label = labels.getOrElse(box.cls) { "Defect" } + "  " + (box.score * 100).roundToInt() + "%"
+            val labelTop = max(0f, rect.top - 40f)
+            paint.color = 0xDD102B35.toInt()
+            canvas.drawRoundRect(RectF(rect.left, labelTop, rect.left + paint.measureText(label) + 22f, labelTop + 36f), 8f, 8f, paint)
+            paint.color = Color.WHITE
+            canvas.drawText(label, rect.left + 11f, labelTop + 25f, paint)
+        }
     }
 }
