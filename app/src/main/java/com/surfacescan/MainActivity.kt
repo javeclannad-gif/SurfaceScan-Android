@@ -221,12 +221,12 @@ class MainActivity : ComponentActivity() {
                         bitmap.recycle(); photoFile.delete()
                         recordScanFrame(boxes)
                         runOnUiThread {
-                            overlay.setBoxes(boxes); countText.text = boxes.size.toString() + " DETECTED"
+                            overlay.setBoxes(boxes); countText.text = boxes.size.toString() + " CANDIDATES"
                             val names = defectNames
                             latestDetectionSummary = if (boxes.isEmpty()) {
                                 "Captured photo analysis: no candidate regions detected. This does not prove the surface is defect-free."
                             } else {
-                                "Captured photo candidate detections: " + boxes.joinToString { box -> names.getOrElse(box.cls) { "Unknown" } + " — " + box.source.name }
+                                "Captured photo candidate detections: " + boxes.joinToString { box -> names.getOrElse(box.cls) { "Unknown" } + " — " + box.source.reportLabel(box.score) }
                             }
                             updateStatus("PHOTO ANALYSIS COMPLETE • " + boxes.size + " candidate regions")
                         }
@@ -264,7 +264,7 @@ class MainActivity : ComponentActivity() {
                 "No candidate detections were produced across the analyzed frames. This does NOT establish that the surface is defect-free."
             } else {
                 scanFindings.entries.joinToString("; ") { (cls, stats) ->
-                    "${defectNames.getOrElse(cls) { "Unknown candidate" }} appeared in ${stats.first} detection result(s); highest score omitted because AI and classical scores are not comparable"
+                    "${defectNames.getOrElse(cls) { "Unknown candidate" }} appeared in ${stats.first} frame-level candidate observation(s); repeated observations may refer to the same physical region"
                 }
             }
             return "Completed hybrid inspection session. Analyzed frames: $analyzedFrames. Image quality: $latestQualitySummary. Aggregated candidate findings: $findings. " +
@@ -324,14 +324,14 @@ class MainActivity : ComponentActivity() {
                                 recordScanFrame(boxes)
                                 runOnUiThread {
                                     overlay.setBoxes(boxes)
-                                    countText.text = boxes.size.toString() + " DETECTED"
+                                    countText.text = boxes.size.toString() + " CANDIDATES"
                                     val classNames = listOf("Crack", "Water damage", "Material loss", "Corrosion", "Bulging")
                                     latestDetectionSummary = if (boxes.isEmpty()) {
                                         "The latest analyzed camera frame has no candidate detections."
                                     } else {
                                         "Latest analyzed camera frame candidate detections: " +
                                             boxes.joinToString { box ->
-                                                "${classNames.getOrElse(box.cls) { "Unknown" }} (${box.source.name} evidence)"
+                                                "${classNames.getOrElse(box.cls) { "Unknown" }} — ${box.source.reportLabel(box.score)}"
                                             }
                                     }
                                     if (scanning) status.text = "Live inspection • " + boxes.size + " candidate regions"
