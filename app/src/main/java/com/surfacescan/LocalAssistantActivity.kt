@@ -164,8 +164,7 @@ class LocalAssistantActivity : ComponentActivity() {
             conversation = candidateEngine.createConversation(
                 ConversationConfig(
                     systemInstruction = Contents.of(
-                        "You are SurfaceScan AI, an offline surface-inspection assistant. " +
-                            "You are SurfaceScan AI, an offline post-inspection guide. The camera vision model has already analyzed frames; " +
+                        "You are SurfaceScan AI, an offline post-inspection guide. The camera vision model has already analyzed frames; " +
                             "you receive its aggregated candidate findings as text, not the original images. " +
                             "After a completed scan, write a useful report with: (1) short inspection summary, " +
                             "(2) candidate findings and their model confidence in plain language, " +
