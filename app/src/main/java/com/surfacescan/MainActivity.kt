@@ -82,7 +82,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun buildInterface() {
-        val root = FrameLayout(this).apply { setBackgroundColor(Color.rgb(8, 15, 24)) }
+        val root = FrameLayout(this).apply { setBackgroundColor(Color.rgb(16, 13, 14)) }
         preview = PreviewView(this).apply { scaleType = PreviewView.ScaleType.FILL_CENTER }
         overlay = DetectionOverlay(this)
         root.addView(preview, FrameLayout.LayoutParams(-1, -1))
@@ -135,7 +135,7 @@ class MainActivity : ComponentActivity() {
         val bottom = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(16), dp(18), dp(18))
-            background = panel(0xF0111E2C.toInt(), 0xFF302326.toInt(), 1, 22)
+            background = panel(0xF01C1517.toInt(), 0xFF65404A.toInt(), 1, 22)
         }
         val summary = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val heading = TextView(this).apply {
@@ -155,17 +155,6 @@ class MainActivity : ComponentActivity() {
             setPadding(0, dp(9), 0, dp(15))
         }
         bottom.addView(hint)
-        val assistantButton = control("FINISH SCAN & GET AI GUIDE").apply {
-            setTextColor(0xFFC83A4B.toInt())
-            background = panel(0xFF2A171B.toInt(), 0xFF8F2638.toInt(), 1, 14)
-            setOnClickListener {
-                startActivity(Intent(this@MainActivity, LocalAssistantActivity::class.java)
-                    .putExtra(LocalAssistantActivity.EXTRA_SCAN_CONTEXT, buildFullScanReport()))
-            }
-        }
-        bottom.addView(assistantButton, LinearLayout.LayoutParams(-1, dp(46)).apply {
-            bottomMargin = dp(12)
-        })
         val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val torch = control("FLASHLIGHT")
         torch.setOnClickListener {
@@ -219,12 +208,71 @@ class MainActivity : ComponentActivity() {
                                 "Captured photo candidate detections: " + boxes.joinToString { box -> names.getOrElse(box.cls) { "Unknown" } + " (" + (box.score * 100).roundToInt() + "% model confidence)" }
                             }
                             updateStatus("PHOTO ANALYSIS COMPLETE • " + boxes.size + " candidate regions")
+                            showInspectionReport(boxes)
                         }
                     } catch (error: Exception) { photoFile.delete(); updateStatus("Photo analysis failed: " + (error.message ?: "unknown error")) }
                 }
             }
             override fun onError(exception: ImageCaptureException) { photoFile.delete(); updateStatus("Photo capture failed: " + (exception.message ?: "camera error")) }
         })
+    }
+
+    private fun showInspectionReport(boxes: List<Box>) {
+        val names = defectNames
+        val report = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(12), dp(22), dp(8))
+            setBackgroundColor(0xFF100D0E.toInt())
+        }
+        report.addView(TextView(this).apply {
+            text = "SURFACESCAN  /  FIELD REPORT"
+            textSize = 11f; letterSpacing = .12f
+            typeface = Typeface.create("serif", Typeface.BOLD)
+            setTextColor(0xFFC83A4B.toInt())
+        })
+        report.addView(TextView(this).apply {
+            text = if (boxes.isEmpty()) "No candidates detected" else "Inspection needs review"
+            textSize = 23f; typeface = Typeface.create("serif", Typeface.BOLD)
+            setTextColor(0xFFF2E9E6.toInt()); setPadding(0, dp(8), 0, dp(5))
+        })
+        report.addView(reportText("PHOTO ANALYSIS  •  " + java.text.SimpleDateFormat("dd MMM yyyy, HH:mm", java.util.Locale.getDefault()).format(java.util.Date())))
+        report.addView(TextView(this).apply {
+            text = boxes.size.toString(); textSize = 42f
+            typeface = Typeface.create("serif", Typeface.BOLD)
+            setTextColor(0xFFC83A4B.toInt()); setPadding(0, dp(16), 0, 0)
+        })
+        report.addView(reportText("CANDIDATE REGION(S)"))
+        if (boxes.isEmpty()) {
+            report.addView(reportText("The model did not identify candidate regions in this photo. This does not prove the surface is defect-free."))
+        } else {
+            boxes.forEach { box ->
+                val finding = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                    background = panel(0xFF241619.toInt(), 0xFF71303D.toInt(), 1, 12)
+                }
+                finding.addView(TextView(this).apply {
+                    text = names.getOrElse(box.cls) { "Unknown candidate" }
+                    textSize = 16f; typeface = Typeface.create("serif", Typeface.BOLD)
+                    setTextColor(0xFFF2E9E6.toInt())
+                })
+                finding.addView(reportText("Model score: " + (box.score * 100).roundToInt() + "%"))
+                report.addView(finding, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+            }
+        }
+        report.addView(reportText("INTERPRETATION\nThese are automated visual candidates, not confirmed defects. Model scores are not probabilities that damage is present, and this tool cannot certify structural safety."))
+        report.addView(reportText("RECOMMENDED NEXT STEPS\nReview the area in good lighting. If you notice a widening crack, active leak, extensive mold, corrosion, or loose material, keep clear and ask a qualified professional to inspect it. Do not touch or disturb suspicious material."))
+        val scroll = android.widget.ScrollView(this).apply { addView(report) }
+        AlertDialog.Builder(this).setView(scroll)
+            .setPositiveButton("DONE", null)
+            .setNegativeButton("TAKE ANOTHER PHOTO", null)
+            .show()
+    }
+
+    private fun reportText(value: String): TextView = TextView(this).apply {
+        text = value; textSize = 13f
+        setTextColor(0xFFE6DADD.toInt())
+        setPadding(0, dp(5), 0, dp(12))
     }
 
     private fun recordScanFrame(boxes: List<Box>) {
