@@ -260,8 +260,9 @@ class MainActivity : ComponentActivity() {
                 report.addView(finding, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
             }
         }
-        report.addView(reportText("INTERPRETATION\nThese are automated visual candidates, not confirmed defects. Model scores are not probabilities that damage is present, and this tool cannot certify structural safety."))
-        report.addView(reportText("RECOMMENDED NEXT STEPS\nReview the area in good lighting. If you notice a widening crack, active leak, extensive mold, corrosion, or loose material, keep clear and ask a qualified professional to inspect it. Do not touch or disturb suspicious material."))
+        report.addView(reportText("MODEL COVERAGE LIMITATION\nThis installed model recognizes only five trained categories: cracks, water damage, surface material loss, corrosion, and bulging. It has no dedicated mold or mildew class. Discoloration may be visible in the photo but cannot be reliably identified as mold by this model."))
+        report.addView(reportText("INTERPRETATION\nThese are automated visual candidates, not confirmed defects. Model scores are not probabilities that damage is present, and this tool cannot certify structural safety. A result with zero candidates does not mean the surface is clean or safe."))
+        report.addView(reportText("RECOMMENDED NEXT STEPS\nReview suspicious discoloration in good lighting. If you see persistent dampness, spreading staining, or suspected mold, avoid touching or disturbing it and ask a qualified adult or building professional to assess it."))
         val scroll = android.widget.ScrollView(this).apply { addView(report) }
         AlertDialog.Builder(this).setView(scroll)
             .setPositiveButton("DONE", null)
@@ -426,17 +427,31 @@ private class OnnxDetector(context: MainActivity) : AutoCloseable {
     }
 
     fun detect(bitmap: Bitmap): List<Box> {
+        // Ultralytics YOLO exports expect aspect-ratio-preserving letterbox
+        // preprocessing, not a stretched square image.
         val size = 640
-        val scaled = Bitmap.createScaledBitmap(bitmap, size, size, true)
+        val scale = min(size.toFloat() / bitmap.width, size.toFloat() / bitmap.height)
+        val resizedWidth = (bitmap.width * scale).roundToInt().coerceIn(1, size)
+        val resizedHeight = (bitmap.height * scale).roundToInt().coerceIn(1, size)
+        val padLeft = (size - resizedWidth) / 2
+        val padTop = (size - resizedHeight) / 2
+        val resized = Bitmap.createScaledBitmap(bitmap, resizedWidth, resizedHeight, true)
+        val letterboxed = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(letterboxed)
+        canvas.drawColor(Color.rgb(114, 114, 114))
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+        canvas.drawBitmap(resized, padLeft.toFloat(), padTop.toFloat(), paint)
+        resized.recycle()
+
         val data = FloatArray(3 * size * size)
         val pixels = IntArray(size * size)
-        scaled.getPixels(pixels, 0, size, 0, 0, size, size)
+        letterboxed.getPixels(pixels, 0, size, 0, 0, size, size)
+        letterboxed.recycle()
         for (p in pixels.indices) {
             data[p] = Color.red(pixels[p]) / 255f
             data[size * size + p] = Color.green(pixels[p]) / 255f
             data[2 * size * size + p] = Color.blue(pixels[p]) / 255f
         }
-        scaled.recycle()
         val tensor = ai.onnxruntime.OnnxTensor.createTensor(env, FloatBuffer.wrap(data), longArrayOf(1, 3, 640, 640))
         val result = session.run(mapOf(session.inputNames.iterator().next() to tensor))
         try { return decode(result.get(0).value) }
@@ -462,7 +477,7 @@ private class OnnxDetector(context: MainActivity) : AutoCloseable {
                 val candidate = value(i, 4 + c)
                 if (candidate > score) { score = candidate; cls = c }
             }
-            if (score < .35f || cls < 0) continue
+            if (score < .25f || cls < 0) continue
             val cx = value(i, 0); val cy = value(i, 1); val bw = value(i, 2); val bh = value(i, 3)
             candidates.add(Box((cx - bw / 2).coerceIn(0f, 640f), (cy - bh / 2).coerceIn(0f, 640f),
                 (cx + bw / 2).coerceIn(0f, 640f), (cy + bh / 2).coerceIn(0f, 640f), score, cls))
