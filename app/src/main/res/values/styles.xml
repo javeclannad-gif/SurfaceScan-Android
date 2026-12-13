@@ -1,1 +1,1 @@
-<resources><style name="AppTheme" parent="Theme.AppCompat.DayNight.NoActionBar"><item name="android:windowLightStatusBar">false</item><item name="android:statusBarColor">#101820</item><item name="android:navigationBarColor">#101820</item></style></resources>
+<resources><style name="AppTheme" parent="Theme.AppCompat.DayNight.NoActionBar"><item name="android:windowLightStatusBar">false</item><item name="android:statusBarColor">#100D0E</item><item name="android:navigationBarColor">#101820</item><item name="android:fontFamily">serif</item></style></resources>
