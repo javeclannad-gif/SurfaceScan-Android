@@ -57,18 +57,19 @@ class LocalAssistantActivity : ComponentActivity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(20, 18, 20, 16)
-            setBackgroundColor(0xFF08111C.toInt())
+            setBackgroundColor(0xFF100D0E.toInt())
         }
         val heading = TextView(this).apply {
             text = "SURFACESCAN AI"
             textSize = 22f
-            setTextColor(0xFFFFFFFF.toInt())
+            typeface = android.graphics.Typeface.create("serif", android.graphics.Typeface.BOLD)
+            setTextColor(0xFFF2E9E6.toInt())
         }
         root.addView(heading)
         status = TextView(this).apply {
             text = "Preparing offline assistant…"
             textSize = 12f
-            setTextColor(0xFF9EB0C3.toInt())
+            setTextColor(0xFFB9A7A5.toInt())
             setPadding(0, 8, 0, 12)
         }
         root.addView(status)
@@ -82,7 +83,8 @@ class LocalAssistantActivity : ComponentActivity() {
         val scroll = ScrollView(this)
         transcript = TextView(this).apply {
             textSize = 15f
-            setTextColor(0xFFE6EDF5.toInt())
+            typeface = android.graphics.Typeface.create("serif", android.graphics.Typeface.NORMAL)
+            setTextColor(0xFFF2E9E6.toInt())
             setPadding(4, 14, 4, 14)
             text = "Welcome to SurfaceScan AI.\nImport a compatible .litertlm model to start an offline conversation."
         }
@@ -91,8 +93,8 @@ class LocalAssistantActivity : ComponentActivity() {
 
         prompt = EditText(this).apply {
             hint = "Ask about your inspection…"
-            setTextColor(0xFFFFFFFF.toInt())
-            setHintTextColor(0xFF8798AA.toInt())
+            setTextColor(0xFFF2E9E6.toInt())
+            setHintTextColor(0xFFB9A7A5.toInt())
             setSingleLine(false)
             maxLines = 4
         }
