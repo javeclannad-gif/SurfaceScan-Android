@@ -57,7 +57,7 @@ class MainActivity : ComponentActivity() {
     private val scanLock = Any()
     private var analyzedFrames = 0
     private val scanFindings = linkedMapOf<Int, Pair<Int, Float>>()
-    private val defectNames = listOf("Crack-like line", "Possible discoloration", "Surface deterioration", "Corrosion", "Bulging")
+    private val defectNames = listOf("Crack", "Water damage", "Material loss", "Corrosion", "Bulging")
 
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) startCamera() else updateStatus("Camera permission is required")
@@ -207,7 +207,7 @@ class MainActivity : ComponentActivity() {
                             latestDetectionSummary = if (boxes.isEmpty()) {
                                 "Captured photo analysis: no candidate regions detected. This does not prove the surface is defect-free."
                             } else {
-                                "Captured photo candidate detections: " + boxes.joinToString { box -> names.getOrElse(box.cls) { "Unknown" } + " (" + (box.score * 100).roundToInt() + "% " + box.source + ")" }
+                                "Captured photo candidate detections: " + boxes.joinToString { box -> box.displayName(names) + " (" + (box.score * 100).roundToInt() + "% " + box.source + ")" }
                             }
                             updateStatus("PHOTO ANALYSIS COMPLETE • " + boxes.size + " candidate regions")
                             showInspectionReport(boxes)
@@ -254,7 +254,7 @@ class MainActivity : ComponentActivity() {
                     background = panel(0xFF241619.toInt(), 0xFF71303D.toInt(), 1, 12)
                 }
                 finding.addView(TextView(this).apply {
-                    text = names.getOrElse(box.cls) { "Unknown candidate" }
+                    text = box.displayName(names)
                     textSize = 16f; typeface = Typeface.create("serif", Typeface.BOLD)
                     setTextColor(0xFFF2E9E6.toInt())
                 })
@@ -366,7 +366,7 @@ class MainActivity : ComponentActivity() {
                                     } else {
                                         "Latest analyzed camera frame candidate detections: " +
                                             boxes.joinToString { box ->
-                                                "${classNames.getOrElse(box.cls) { "Unknown" }} (${(box.score * 100).roundToInt()}% ${box.source})"
+                                                "${box.displayName(classNames)} (${(box.score * 100).roundToInt()}% ${box.source})"
                                             }
                                     }
                                     if (scanning) status.text = "Live inspection • " + boxes.size + " candidate regions"
@@ -421,6 +421,17 @@ private fun ImageProxy.toBitmapRgb(): Bitmap {
 }
 
 private data class Box(val x1: Float, val y1: Float, val x2: Float, val y2: Float, val score: Float, val cls: Int, val source: String = "AI")
+
+private fun Box.displayName(modelNames: List<String>): String {
+    if (source == "basic scan") {
+        return when (cls) {
+            0 -> "Crack-like line"
+            1 -> "Possible discoloration"
+            else -> "Unusual surface texture"
+        }
+    }
+    return modelNames.getOrElse(cls) { "Unknown candidate" }
+}
 
 private class OnnxDetector(context: MainActivity) : AutoCloseable {
     private val env = OrtEnvironment.getEnvironment()
@@ -643,7 +654,7 @@ private class DetectionOverlay(context: android.content.Context) : View(context)
             paint.style = Paint.Style.STROKE; paint.strokeWidth = 4f; paint.color = 0xFFC83A4B.toInt()
             canvas.drawRoundRect(rect, 10f, 10f, paint)
             paint.style = Paint.Style.FILL; paint.textSize = 28f; paint.typeface = Typeface.create("serif", Typeface.BOLD)
-            val label = labels.getOrElse(box.cls) { "Defect" } + "  " + (box.score * 100).roundToInt() + "%"
+            val label = box.displayName(labels.toList()) + "  " + (box.score * 100).roundToInt() + "%"
             val labelTop = max(0f, rect.top - 40f)
             paint.color = 0xDD3B171E.toInt()
             canvas.drawRoundRect(RectF(rect.left, labelTop, rect.left + paint.measureText(label) + 22f, labelTop + 36f), 8f, 8f, paint)
