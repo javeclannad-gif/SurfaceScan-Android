@@ -57,7 +57,7 @@ class MainActivity : ComponentActivity() {
     private val scanLock = Any()
     private var analyzedFrames = 0
     private val scanFindings = linkedMapOf<Int, Pair<Int, Float>>()
-    private val defectNames = listOf("Crack", "Water damage", "Material loss", "Corrosion", "Bulging")
+    private val defectNames = listOf("Crack-like line", "Possible discoloration", "Surface deterioration", "Corrosion", "Bulging")
 
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) startCamera() else updateStatus("Camera permission is required")
@@ -196,7 +196,9 @@ class MainActivity : ComponentActivity() {
                     try {
                         val bitmap = BitmapFactory.decodeFile(photoFile.absolutePath) ?: throw IllegalStateException("Captured image could not be opened.")
                         val activeDetector = detector ?: run { bitmap.recycle(); throw IllegalStateException("The ONNX detector is not ready yet.") }
-                        val boxes = activeDetector.detect(bitmap)
+                        val aiBoxes = activeDetector.detect(bitmap)
+                        val basicBoxes = BasicSurfaceDetector.detect(bitmap)
+                        val boxes = mergeDetections(aiBoxes, basicBoxes)
                         bitmap.recycle(); photoFile.delete()
                         recordScanFrame(boxes)
                         runOnUiThread {
@@ -205,7 +207,7 @@ class MainActivity : ComponentActivity() {
                             latestDetectionSummary = if (boxes.isEmpty()) {
                                 "Captured photo analysis: no candidate regions detected. This does not prove the surface is defect-free."
                             } else {
-                                "Captured photo candidate detections: " + boxes.joinToString { box -> names.getOrElse(box.cls) { "Unknown" } + " (" + (box.score * 100).roundToInt() + "% model confidence)" }
+                                "Captured photo candidate detections: " + boxes.joinToString { box -> names.getOrElse(box.cls) { "Unknown" } + " (" + (box.score * 100).roundToInt() + "% " + box.source + ")" }
                             }
                             updateStatus("PHOTO ANALYSIS COMPLETE • " + boxes.size + " candidate regions")
                             showInspectionReport(boxes)
@@ -256,7 +258,7 @@ class MainActivity : ComponentActivity() {
                     textSize = 16f; typeface = Typeface.create("serif", Typeface.BOLD)
                     setTextColor(0xFFF2E9E6.toInt())
                 })
-                finding.addView(reportText("Model score: " + (box.score * 100).roundToInt() + "%"))
+                finding.addView(reportText((if (box.source == "AI") "Model score: " else "Basic visual-indicator score: ") + (box.score * 100).roundToInt() + "%"))
                 report.addView(finding, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
             }
         }
@@ -350,7 +352,9 @@ class MainActivity : ComponentActivity() {
                             val activeDetector = detector
                             if (activeDetector != null) {
                                 val bitmap = image.toBitmapRgb()
-                                val boxes = activeDetector.detect(bitmap)
+                                val aiBoxes = activeDetector.detect(bitmap)
+                                val basicBoxes = BasicSurfaceDetector.detect(bitmap)
+                                val boxes = mergeDetections(aiBoxes, basicBoxes)
                                 bitmap.recycle()
                                 recordScanFrame(boxes)
                                 runOnUiThread {
@@ -362,7 +366,7 @@ class MainActivity : ComponentActivity() {
                                     } else {
                                         "Latest analyzed camera frame candidate detections: " +
                                             boxes.joinToString { box ->
-                                                "${classNames.getOrElse(box.cls) { "Unknown" }} (${(box.score * 100).roundToInt()}% model confidence)"
+                                                "${classNames.getOrElse(box.cls) { "Unknown" }} (${(box.score * 100).roundToInt()}% ${box.source})"
                                             }
                                     }
                                     if (scanning) status.text = "Live inspection • " + boxes.size + " candidate regions"
@@ -416,7 +420,7 @@ private fun ImageProxy.toBitmapRgb(): Bitmap {
     return output
 }
 
-private data class Box(val x1: Float, val y1: Float, val x2: Float, val y2: Float, val score: Float, val cls: Int)
+private data class Box(val x1: Float, val y1: Float, val x2: Float, val y2: Float, val score: Float, val cls: Int, val source: String = "AI")
 
 private class OnnxDetector(context: MainActivity) : AutoCloseable {
     private val env = OrtEnvironment.getEnvironment()
@@ -499,6 +503,131 @@ private class OnnxDetector(context: MainActivity) : AutoCloseable {
         return if (union <= 0f) 0f else intersection / union
     }
     override fun close() { session.close() }
+}
+
+
+/**
+ * Lightweight, offline image-processing fallback.
+ * It flags unusual local contrast/texture and thin dark line patterns as candidates.
+ * These are visual clues only; this is not a trained classifier or a defect diagnosis.
+ */
+private object BasicSurfaceDetector {
+    fun detect(input: Bitmap): List<Box> {
+        val scale = min(320f / input.width, 320f / input.height).coerceAtMost(1f)
+        val w = (input.width * scale).roundToInt().coerceAtLeast(32)
+        val h = (input.height * scale).roundToInt().coerceAtLeast(32)
+        val small = Bitmap.createScaledBitmap(input, w, h, true)
+        val pixels = IntArray(w * h)
+        small.getPixels(pixels, 0, w, 0, 0, w, h)
+        if (small !== input) small.recycle()
+
+        val gray = IntArray(pixels.size)
+        for (i in pixels.indices) {
+            val c = pixels[i]
+            gray[i] = (Color.red(c) * 299 + Color.green(c) * 587 + Color.blue(c) * 114) / 1000
+        }
+
+        val cell = 16
+        val cols = w / cell
+        val rows = h / cell
+        if (cols < 3 || rows < 3) return emptyList()
+        val means = FloatArray(cols * rows)
+        val variances = FloatArray(cols * rows)
+        val edges = FloatArray(cols * rows)
+        for (cy in 0 until rows) for (cx in 0 until cols) {
+            var sum = 0.0; var sumSq = 0.0; var edgeCount = 0; var count = 0
+            for (y in cy * cell until (cy + 1) * cell) {
+                for (x in cx * cell until (cx + 1) * cell) {
+                    val v = gray[y * w + x].toDouble()
+                    sum += v; sumSq += v * v; count++
+                    if (x + 1 < w && kotlin.math.abs(gray[y * w + x] - gray[y * w + x + 1]) > 32) edgeCount++
+                    if (y + 1 < h && kotlin.math.abs(gray[y * w + x] - gray[(y + 1) * w + x]) > 32) edgeCount++
+                }
+            }
+            val idx = cy * cols + cx
+            val mean = sum / count
+            means[idx] = mean.toFloat()
+            variances[idx] = (sumSq / count - mean * mean).coerceAtLeast(0.0).toFloat()
+            edges[idx] = edgeCount.toFloat() / (count * 2f)
+        }
+
+        val active = BooleanArray(cols * rows)
+        val classes = IntArray(cols * rows)
+        val scores = FloatArray(cols * rows)
+        for (cy in 1 until rows - 1) for (cx in 1 until cols - 1) {
+            val idx = cy * cols + cx
+            var neighborSum = 0f; var n = 0
+            for (dy in -1..1) for (dx in -1..1) {
+                if (dx == 0 && dy == 0) continue
+                neighborSum += means[(cy + dy) * cols + cx + dx]; n++
+            }
+            val contrast = kotlin.math.abs(means[idx] - neighborSum / n)
+            val edge = edges[idx]
+            val texture = variances[idx]
+            val lineLike = edge > 0.17f && texture > 260f
+            val patchLike = contrast > 17f && texture > 180f
+            val roughLike = edge > 0.24f && texture > 420f
+            if (lineLike || patchLike || roughLike) {
+                active[idx] = true
+                classes[idx] = when {
+                    lineLike && edge > 0.22f -> 0
+                    patchLike -> 1
+                    else -> 2
+                }
+                scores[idx] = (0.35f + (edge * 0.8f) + (contrast / 100f)).coerceIn(0.35f, 0.82f)
+            }
+        }
+
+        val visited = BooleanArray(active.size)
+        val found = ArrayList<Box>()
+        for (start in active.indices) {
+            if (!active[start] || visited[start]) continue
+            val queue = java.util.ArrayDeque<Int>()
+            queue.add(start); visited[start] = true
+            var minX = cols; var minY = rows; var maxX = 0; var maxY = 0
+            var totalScore = 0f; var total = 0; var classVotes = IntArray(3)
+            while (queue.isNotEmpty()) {
+                val idx = queue.removeFirst()
+                val x = idx % cols; val y = idx / cols
+                minX = min(minX, x); minY = min(minY, y)
+                maxX = max(maxX, x); maxY = max(maxY, y)
+                totalScore += scores[idx]; total++; classVotes[classes[idx].coerceIn(0, 2)]++
+                for (dy in -1..1) for (dx in -1..1) {
+                    val nx = x + dx; val ny = y + dy
+                    if (nx !in 0 until cols || ny !in 0 until rows) continue
+                    val ni = ny * cols + nx
+                    if (active[ni] && !visited[ni]) { visited[ni] = true; queue.add(ni) }
+                }
+            }
+            if (total < 2) continue
+            val bw = maxX - minX + 1
+            val bh = maxY - minY + 1
+            if (bw * bh > (cols * rows * 0.45f)) continue
+            val cls = classVotes.indices.maxByOrNull { classVotes[it] } ?: 2
+            found.add(Box(
+                minX.toFloat() / cols * 640f,
+                minY.toFloat() / rows * 640f,
+                (maxX + 1).toFloat() / cols * 640f,
+                (maxY + 1).toFloat() / rows * 640f,
+                totalScore / total, cls, "basic scan"
+            ))
+        }
+        return found.sortedByDescending { it.score }.take(8)
+    }
+}
+
+private fun mergeDetections(ai: List<Box>, basic: List<Box>): List<Box> {
+    val extras = basic.filter { candidate ->
+        ai.none { existing ->
+            val ix = max(0f, min(existing.x2, candidate.x2) - max(existing.x1, candidate.x1))
+            val iy = max(0f, min(existing.y2, candidate.y2) - max(existing.y1, candidate.y1))
+            val intersection = ix * iy
+            val union = (existing.x2 - existing.x1) * (existing.y2 - existing.y1) +
+                (candidate.x2 - candidate.x1) * (candidate.y2 - candidate.y1) - intersection
+            union > 0f && intersection / union > 0.35f
+        }
+    }
+    return (ai + extras).take(20)
 }
 
 private class DetectionOverlay(context: android.content.Context) : View(context) {
