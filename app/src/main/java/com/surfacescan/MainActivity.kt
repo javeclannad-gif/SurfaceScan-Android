@@ -448,7 +448,7 @@ private fun Box.displayName(modelNames: List<String>): String {
 }
 
 private object BasicSurfaceDetector {
-    /** Appearance-based screening only: labels describe patterns, not proven causes. */
+    /** Appearance-based screening only: labels describe patterns, not proven causes. Peeling paint is a dedicated visual category. */
     fun detect(input: Bitmap): List<Box> {
         val scale = min(512f / input.width, 512f / input.height).coerceAtMost(1f)
         val w = (input.width * scale).roundToInt().coerceAtLeast(48)
