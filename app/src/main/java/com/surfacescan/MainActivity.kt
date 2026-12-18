@@ -84,7 +84,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun buildInterface() {
-        val root = FrameLayout(this).apply { setBackgroundColor(Color.rgb(16, 13, 14)) }
+        val root = FrameLayout(this).apply { setBackgroundColor(Color.rgb(18, 7, 11)) }
         preview = PreviewView(this).apply { scaleType = PreviewView.ScaleType.FILL_CENTER }
         overlay = DetectionOverlay(this)
         root.addView(preview, FrameLayout.LayoutParams(-1, -1))
@@ -92,13 +92,13 @@ class MainActivity : ComponentActivity() {
 
         val quickActions = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
         val captureButton = control("TAKE PHOTO\n& ANALYZE").apply {
-            textSize = 10f; setTextColor(0xFF061126.toInt())
-            background = panel(0xFF4C8DFF.toInt(), 0xFF4C8DFF.toInt(), 0, 14)
+            textSize = 10f; setTextColor(0xFF19080D.toInt())
+            background = panel(0xFFFF3658.toInt(), 0xFFFF3658.toInt(), 0, 14)
             setOnClickListener { captureAndAnalyze() }
         }
         quickActions.addView(captureButton, LinearLayout.LayoutParams(dp(104), dp(66)).apply { bottomMargin = dp(10) })
         val tipsButton = control("SAFETY\nTIPS").apply {
-            textSize = 10f; background = panel(0xE60C1D3B.toInt(), 0xFF4C8DFF.toInt(), 1, 14)
+            textSize = 10f; background = panel(0xE62B0D18.toInt(), 0xFFFF3658.toInt(), 1, 14)
             setOnClickListener { showSafetyTips() }
         }
         quickActions.addView(tipsButton, LinearLayout.LayoutParams(dp(104), dp(58)))
@@ -109,7 +109,7 @@ class MainActivity : ComponentActivity() {
         val top = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(16), dp(20), dp(14))
-            background = panel(0xE60C1D3B.toInt(), 0xE60C1D3B.toInt(), 0, 20)
+            background = panel(0xE62B0D18.toInt(), 0xE62B0D18.toInt(), 0, 20)
         }
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val brand = TextView(this).apply {
@@ -119,14 +119,14 @@ class MainActivity : ComponentActivity() {
         }
         header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
         val live = TextView(this).apply {
-            text = "●  LIVE AI"; setTextColor(0xFF4C8DFF.toInt()); textSize = 11f
+            text = "●  LIVE AI"; setTextColor(0xFFFF3658.toInt()); textSize = 11f
             typeface = Typeface.create("serif", Typeface.BOLD); setPadding(dp(12), dp(8), dp(12), dp(8))
-            background = panel(0x33C83A4B, 0xFF4C8DFF.toInt(), 1, 30)
+            background = panel(0x33FF3658, 0xFFFF3658.toInt(), 1, 30)
         }
         header.addView(live)
         top.addView(header)
         status = TextView(this).apply {
-            text = "Preparing camera…"; setTextColor(0xFFD8E9FF.toInt())
+            text = "Preparing camera…"; setTextColor(0xFFF3DDE2.toInt())
             textSize = 12f; setPadding(0, dp(12), 0, 0)
         }
         top.addView(status)
@@ -137,23 +137,23 @@ class MainActivity : ComponentActivity() {
         val bottom = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(16), dp(18), dp(18))
-            background = panel(0xF01C1517.toInt(), 0xFF29496F.toInt(), 1, 22)
+            background = panel(0xF01C1517.toInt(), 0xFF8A2942.toInt(), 1, 22)
         }
         val summary = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val heading = TextView(this).apply {
-            text = "INSPECTION SUMMARY"; setTextColor(0xFF9BB1D0.toInt())
+            text = "INSPECTION SUMMARY"; setTextColor(0xFFE2A4B0.toInt())
             textSize = 10f; typeface = Typeface.create("serif", Typeface.BOLD); letterSpacing = .12f
         }
         summary.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
         countText = TextView(this).apply {
-            text = "0 DETECTED"; setTextColor(0xFF4C8DFF.toInt())
+            text = "0 DETECTED"; setTextColor(0xFFFF3658.toInt())
             textSize = 11f; typeface = Typeface.create("serif", Typeface.BOLD)
         }
         summary.addView(countText)
         bottom.addView(summary)
         val hint = TextView(this).apply {
             text = "Aim at a surface. Candidate regions appear as detection boxes."
-            setTextColor(0xFFB7CBE5.toInt()); textSize = 12f
+            setTextColor(0xFFEBC1CA.toInt()); textSize = 12f
             setPadding(0, dp(9), 0, dp(15))
         }
         bottom.addView(hint)
@@ -168,8 +168,8 @@ class MainActivity : ComponentActivity() {
             } else updateStatus("Flashlight unavailable on this device")
         }
         scanButton = control("PAUSE SCAN").apply {
-            setTextColor(0xFF061126.toInt())
-            background = panel(0xFF4C8DFF.toInt(), 0xFF4C8DFF.toInt(), 0, 14)
+            setTextColor(0xFF19080D.toInt())
+            background = panel(0xFFFF3658.toInt(), 0xFFFF3658.toInt(), 0, 14)
         }
         scanButton.setOnClickListener {
             scanning = !scanning
@@ -234,24 +234,24 @@ class MainActivity : ComponentActivity() {
         val report = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(22), dp(12), dp(22), dp(8))
-            setBackgroundColor(0xFF061126.toInt())
+            setBackgroundColor(0xFF19080D.toInt())
         }
         report.addView(TextView(this).apply {
             text = "SURFACESCAN  /  FIELD REPORT"
             textSize = 11f; letterSpacing = .12f
             typeface = Typeface.create("serif", Typeface.BOLD)
-            setTextColor(0xFF4C8DFF.toInt())
+            setTextColor(0xFFFF3658.toInt())
         })
         report.addView(TextView(this).apply {
             text = if (boxes.isEmpty()) "No candidates detected" else "Inspection needs review"
             textSize = 23f; typeface = Typeface.create("serif", Typeface.BOLD)
-            setTextColor(0xFFEDF5FF.toInt()); setPadding(0, dp(8), 0, dp(5))
+            setTextColor(0xFFFFF0F2.toInt()); setPadding(0, dp(8), 0, dp(5))
         })
         report.addView(reportText("PHOTO ANALYSIS  •  " + java.text.SimpleDateFormat("dd MMM yyyy, HH:mm", java.util.Locale.getDefault()).format(java.util.Date())))
         report.addView(TextView(this).apply {
             text = boxes.size.toString(); textSize = 42f
             typeface = Typeface.create("serif", Typeface.BOLD)
-            setTextColor(0xFF4C8DFF.toInt()); setPadding(0, dp(16), 0, 0)
+            setTextColor(0xFFFF3658.toInt()); setPadding(0, dp(16), 0, 0)
         })
         report.addView(reportText("CANDIDATE REGION(S)"))
         if (boxes.isEmpty()) {
@@ -261,12 +261,12 @@ class MainActivity : ComponentActivity() {
                 val finding = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding(dp(12), dp(10), dp(12), dp(10))
-                    background = panel(0xFF10264A.toInt(), 0xFF397BFF.toInt(), 1, 12)
+                    background = panel(0xFF3A101D.toInt(), 0xFFFF526F.toInt(), 1, 12)
                 }
                 finding.addView(TextView(this).apply {
                     text = box.displayName(names)
                     textSize = 16f; typeface = Typeface.create("serif", Typeface.BOLD)
-                    setTextColor(0xFFEDF5FF.toInt())
+                    setTextColor(0xFFFFF0F2.toInt())
                 })
                 finding.addView(reportText((if (box.source == "AI") "Model output score (not a probability): " else "Visual-indicator score (not a probability): ") + (box.score * 100).roundToInt() + "%"))
                 report.addView(finding, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
@@ -284,7 +284,7 @@ class MainActivity : ComponentActivity() {
 
     private fun reportText(value: String): TextView = TextView(this).apply {
         text = value; textSize = 13f
-        setTextColor(0xFFD8E9FF.toInt())
+        setTextColor(0xFFF3DDE2.toInt())
         setPadding(0, dp(5), 0, dp(12))
     }
 
@@ -329,7 +329,7 @@ class MainActivity : ComponentActivity() {
     private fun control(label: String) = TextView(this).apply {
         text = label; gravity = Gravity.CENTER; textSize = 11f; letterSpacing = .06f
         typeface = Typeface.create("serif", Typeface.BOLD); setTextColor(Color.WHITE)
-        background = panel(0xFF10264A.toInt(), 0xFF29496F.toInt(), 1, 14)
+        background = panel(0xFF3A101D.toInt(), 0xFF8A2942.toInt(), 1, 14)
     }
 
     private fun panel(fill: Int, stroke: Int, strokeWidth: Int, radius: Int) =
@@ -715,12 +715,12 @@ private class DetectionOverlay(context: android.content.Context) : View(context)
         for (box in boxes) {
             val rect = RectF(offsetX + box.x1 * sx, offsetY + box.y1 * sy,
                 offsetX + box.x2 * sx, offsetY + box.y2 * sy)
-            paint.style = Paint.Style.STROKE; paint.strokeWidth = 4f; paint.color = 0xFF4C8DFF.toInt()
+            paint.style = Paint.Style.STROKE; paint.strokeWidth = 4f; paint.color = 0xFFFF3658.toInt()
             canvas.drawRoundRect(rect, 10f, 10f, paint)
             paint.style = Paint.Style.FILL; paint.textSize = 28f; paint.typeface = Typeface.create("serif", Typeface.BOLD)
             val label = box.displayName(labels.toList()) + "  " + (if (box.source == "AI") (box.score * 100).roundToInt().toString() + "%" else "VISUAL CLUE")
             val labelTop = max(0f, rect.top - 40f)
-            paint.color = 0xDD0B2C57.toInt()
+            paint.color = 0xDD390D1A.toInt()
             canvas.drawRoundRect(RectF(rect.left, labelTop, rect.left + paint.measureText(label) + 22f, labelTop + 36f), 8f, 8f, paint)
             paint.color = Color.WHITE
             canvas.drawText(label, rect.left + 11f, labelTop + 25f, paint)
