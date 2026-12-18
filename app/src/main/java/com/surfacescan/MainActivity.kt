@@ -55,7 +55,7 @@ class MainActivity : ComponentActivity() {
     private val scanLock = Any()
     private var analyzedFrames = 0
     private val scanFindings = linkedMapOf<Int, Pair<Int, Float>>()
-    private val defectNames = listOf("Crack-like line", "Peeling / flaking-like surface", "Staining / discoloration", "Dark clustered spotting", "Rough / uneven texture")
+    private val defectNames = listOf("Crack-like line", "Peeling paint", "Staining / discoloration", "Dark clustered spotting", "Rough / uneven texture")
 
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) startCamera() else updateStatus("Camera permission is required")
@@ -266,7 +266,7 @@ class MainActivity : ComponentActivity() {
                 report.addView(finding, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
             }
         }
-        report.addView(reportText("BASIC SCAN LIMITATION\nThe names describe visual patterns only: crack-like lines, peeling-like edges, stains, dark spots, or rough texture. A photo alone cannot confirm the cause, prove that dark spots are mold, or assess structural safety."))
+        report.addView(reportText("BASIC SCAN LIMITATION\nThe names describe visual patterns only: crack-like lines, peeling paint patterns, stains, dark spots, or rough texture. A photo alone cannot confirm the cause, prove that dark spots are mold, or assess structural safety."))
         report.addView(reportText("INTERPRETATION\nThese are automated visual-pattern candidates, not confirmed defects. The indicator score is not a probability, and this tool cannot certify structural safety. A result with zero candidates does not mean the surface is clean or safe."))
         report.addView(reportText("RECOMMENDED NEXT STEPS\nReview suspicious discoloration in good lighting. If you see persistent dampness, spreading staining, or suspected mold, avoid touching or disturbing it and ask a qualified adult or building professional to assess it."))
         applyTimesTypography(report)
@@ -367,7 +367,7 @@ class MainActivity : ComponentActivity() {
                             runOnUiThread {
                                 overlay.setBoxes(boxes, sourceWidth, sourceHeight)
                                 countText.text = boxes.size.toString() + " CANDIDATES"
-                                val classNames = listOf("Crack", "Water damage", "Material loss", "Corrosion", "Bulging")
+                                val classNames = defectNames
                                 latestDetectionSummary = if (boxes.isEmpty()) {
                                     "No candidate visual indicators were found in this frame. This does not prove the surface is defect-free."
                                 } else {
@@ -592,7 +592,7 @@ private class DetectionOverlay(context: android.content.Context) : View(context)
     private var boxes: List<Box> = emptyList()
     private var sourceWidth = 640
     private var sourceHeight = 640
-    private val labels = arrayOf("Crack", "Water damage", "Material loss", "Corrosion", "Bulging")
+    private val labels = arrayOf("Crack-like line", "Peeling paint", "Staining / discoloration", "Dark clustered spotting", "Rough / uneven texture")
     fun setBoxes(value: List<Box>, imageWidth: Int = 640, imageHeight: Int = 640) {
         boxes = value
         sourceWidth = imageWidth.coerceAtLeast(1)
