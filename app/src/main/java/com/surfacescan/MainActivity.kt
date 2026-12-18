@@ -90,13 +90,13 @@ class MainActivity : ComponentActivity() {
 
         val quickActions = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
         val captureButton = control("TAKE PHOTO\n& ANALYZE").apply {
-            textSize = 10f; setTextColor(0xFF100D0E.toInt())
-            background = panel(0xFFC83A4B.toInt(), 0xFFC83A4B.toInt(), 0, 14)
+            textSize = 10f; setTextColor(0xFF061126.toInt())
+            background = panel(0xFF4C8DFF.toInt(), 0xFF4C8DFF.toInt(), 0, 14)
             setOnClickListener { captureAndAnalyze() }
         }
         quickActions.addView(captureButton, LinearLayout.LayoutParams(dp(104), dp(66)).apply { bottomMargin = dp(10) })
         val tipsButton = control("SAFETY\nTIPS").apply {
-            textSize = 10f; background = panel(0xE61C1517.toInt(), 0xFFC83A4B.toInt(), 1, 14)
+            textSize = 10f; background = panel(0xE60C1D3B.toInt(), 0xFF4C8DFF.toInt(), 1, 14)
             setOnClickListener { showSafetyTips() }
         }
         quickActions.addView(tipsButton, LinearLayout.LayoutParams(dp(104), dp(58)))
@@ -107,7 +107,7 @@ class MainActivity : ComponentActivity() {
         val top = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(16), dp(20), dp(14))
-            background = panel(0xE61C1517.toInt(), 0xE61C1517.toInt(), 0, 20)
+            background = panel(0xE60C1D3B.toInt(), 0xE60C1D3B.toInt(), 0, 20)
         }
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val brand = TextView(this).apply {
@@ -117,14 +117,14 @@ class MainActivity : ComponentActivity() {
         }
         header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
         val live = TextView(this).apply {
-            text = "●  LIVE AI"; setTextColor(0xFFC83A4B.toInt()); textSize = 11f
+            text = "●  LIVE AI"; setTextColor(0xFF4C8DFF.toInt()); textSize = 11f
             typeface = Typeface.create("serif", Typeface.BOLD); setPadding(dp(12), dp(8), dp(12), dp(8))
-            background = panel(0x33C83A4B, 0xFFC83A4B.toInt(), 1, 30)
+            background = panel(0x33C83A4B, 0xFF4C8DFF.toInt(), 1, 30)
         }
         header.addView(live)
         top.addView(header)
         status = TextView(this).apply {
-            text = "Preparing camera…"; setTextColor(0xFFE6DADD.toInt())
+            text = "Preparing camera…"; setTextColor(0xFFD8E9FF.toInt())
             textSize = 12f; setPadding(0, dp(12), 0, 0)
         }
         top.addView(status)
@@ -135,23 +135,23 @@ class MainActivity : ComponentActivity() {
         val bottom = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(16), dp(18), dp(18))
-            background = panel(0xF01C1517.toInt(), 0xFF65404A.toInt(), 1, 22)
+            background = panel(0xF01C1517.toInt(), 0xFF29496F.toInt(), 1, 22)
         }
         val summary = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val heading = TextView(this).apply {
-            text = "INSPECTION SUMMARY"; setTextColor(0xFFB9A7A5.toInt())
+            text = "INSPECTION SUMMARY"; setTextColor(0xFF9BB1D0.toInt())
             textSize = 10f; typeface = Typeface.create("serif", Typeface.BOLD); letterSpacing = .12f
         }
         summary.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
         countText = TextView(this).apply {
-            text = "0 DETECTED"; setTextColor(0xFFC83A4B.toInt())
+            text = "0 DETECTED"; setTextColor(0xFF4C8DFF.toInt())
             textSize = 11f; typeface = Typeface.create("serif", Typeface.BOLD)
         }
         summary.addView(countText)
         bottom.addView(summary)
         val hint = TextView(this).apply {
             text = "Aim at a surface. Candidate regions appear as detection boxes."
-            setTextColor(0xFFC7B8B5.toInt()); textSize = 12f
+            setTextColor(0xFFB7CBE5.toInt()); textSize = 12f
             setPadding(0, dp(9), 0, dp(15))
         }
         bottom.addView(hint)
@@ -166,8 +166,8 @@ class MainActivity : ComponentActivity() {
             } else updateStatus("Flashlight unavailable on this device")
         }
         scanButton = control("PAUSE SCAN").apply {
-            setTextColor(0xFF100D0E.toInt())
-            background = panel(0xFFC83A4B.toInt(), 0xFFC83A4B.toInt(), 0, 14)
+            setTextColor(0xFF061126.toInt())
+            background = panel(0xFF4C8DFF.toInt(), 0xFF4C8DFF.toInt(), 0, 14)
         }
         scanButton.setOnClickListener {
             scanning = !scanning
@@ -195,11 +195,17 @@ class MainActivity : ComponentActivity() {
                 executor.execute {
                     try {
                         val bitmap = BitmapFactory.decodeFile(photoFile.absolutePath) ?: throw IllegalStateException("Captured image could not be opened.")
-                        val activeDetector = detector ?: run { bitmap.recycle(); throw IllegalStateException("The ONNX detector is not ready yet.") }
-                        val aiBoxes = activeDetector.detect(bitmap)
-                        val basicBoxes = BasicSurfaceDetector.detect(bitmap)
-                        val boxes = mergeDetections(aiBoxes, basicBoxes)
-                        bitmap.recycle(); photoFile.delete()
+                        val boxes = try {
+                            val aiBoxes = detector?.let { model ->
+                                runCatching { model.detect(bitmap) }
+                                    .onFailure { Log.w("SurfaceScan", "AI inference failed; using visual fallback", it) }
+                                    .getOrDefault(emptyList())
+                            } ?: emptyList()
+                            mergeDetections(aiBoxes, BasicSurfaceDetector.detect(bitmap))
+                        } finally {
+                            bitmap.recycle()
+                            photoFile.delete()
+                        }
                         recordScanFrame(boxes)
                         runOnUiThread {
                             overlay.setBoxes(boxes); countText.text = boxes.size.toString() + " DETECTED"
@@ -224,24 +230,24 @@ class MainActivity : ComponentActivity() {
         val report = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(22), dp(12), dp(22), dp(8))
-            setBackgroundColor(0xFF100D0E.toInt())
+            setBackgroundColor(0xFF061126.toInt())
         }
         report.addView(TextView(this).apply {
             text = "SURFACESCAN  /  FIELD REPORT"
             textSize = 11f; letterSpacing = .12f
             typeface = Typeface.create("serif", Typeface.BOLD)
-            setTextColor(0xFFC83A4B.toInt())
+            setTextColor(0xFF4C8DFF.toInt())
         })
         report.addView(TextView(this).apply {
             text = if (boxes.isEmpty()) "No candidates detected" else "Inspection needs review"
             textSize = 23f; typeface = Typeface.create("serif", Typeface.BOLD)
-            setTextColor(0xFFF2E9E6.toInt()); setPadding(0, dp(8), 0, dp(5))
+            setTextColor(0xFFEDF5FF.toInt()); setPadding(0, dp(8), 0, dp(5))
         })
         report.addView(reportText("PHOTO ANALYSIS  •  " + java.text.SimpleDateFormat("dd MMM yyyy, HH:mm", java.util.Locale.getDefault()).format(java.util.Date())))
         report.addView(TextView(this).apply {
             text = boxes.size.toString(); textSize = 42f
             typeface = Typeface.create("serif", Typeface.BOLD)
-            setTextColor(0xFFC83A4B.toInt()); setPadding(0, dp(16), 0, 0)
+            setTextColor(0xFF4C8DFF.toInt()); setPadding(0, dp(16), 0, 0)
         })
         report.addView(reportText("CANDIDATE REGION(S)"))
         if (boxes.isEmpty()) {
@@ -251,14 +257,14 @@ class MainActivity : ComponentActivity() {
                 val finding = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding(dp(12), dp(10), dp(12), dp(10))
-                    background = panel(0xFF241619.toInt(), 0xFF71303D.toInt(), 1, 12)
+                    background = panel(0xFF10264A.toInt(), 0xFF397BFF.toInt(), 1, 12)
                 }
                 finding.addView(TextView(this).apply {
                     text = box.displayName(names)
                     textSize = 16f; typeface = Typeface.create("serif", Typeface.BOLD)
-                    setTextColor(0xFFF2E9E6.toInt())
+                    setTextColor(0xFFEDF5FF.toInt())
                 })
-                finding.addView(reportText((if (box.source == "AI") "Model score: " else "Basic visual-indicator score: ") + (box.score * 100).roundToInt() + "%"))
+                finding.addView(reportText((if (box.source == "AI") "Model output score (not a probability): " else "Visual-indicator score (not a probability): ") + (box.score * 100).roundToInt() + "%"))
                 report.addView(finding, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
             }
         }
@@ -274,7 +280,7 @@ class MainActivity : ComponentActivity() {
 
     private fun reportText(value: String): TextView = TextView(this).apply {
         text = value; textSize = 13f
-        setTextColor(0xFFE6DADD.toInt())
+        setTextColor(0xFFD8E9FF.toInt())
         setPadding(0, dp(5), 0, dp(12))
     }
 
@@ -319,7 +325,7 @@ class MainActivity : ComponentActivity() {
     private fun control(label: String) = TextView(this).apply {
         text = label; gravity = Gravity.CENTER; textSize = 11f; letterSpacing = .06f
         typeface = Typeface.create("serif", Typeface.BOLD); setTextColor(Color.WHITE)
-        background = panel(0xFF302326.toInt(), 0xFF65404A.toInt(), 1, 14)
+        background = panel(0xFF10264A.toInt(), 0xFF29496F.toInt(), 1, 14)
     }
 
     private fun panel(fill: Int, stroke: Int, strokeWidth: Int, radius: Int) =
@@ -352,10 +358,14 @@ class MainActivity : ComponentActivity() {
                             val activeDetector = detector
                             if (activeDetector != null) {
                                 val bitmap = image.toBitmapRgb()
-                                val aiBoxes = activeDetector.detect(bitmap)
-                                val basicBoxes = BasicSurfaceDetector.detect(bitmap)
-                                val boxes = mergeDetections(aiBoxes, basicBoxes)
-                                bitmap.recycle()
+                                val aiBoxes = runCatching { activeDetector.detect(bitmap) }
+                                    .onFailure { Log.w("SurfaceScan", "AI inference failed; using visual fallback", it) }
+                                    .getOrDefault(emptyList())
+                                val boxes = try {
+                                    mergeDetections(aiBoxes, BasicSurfaceDetector.detect(bitmap))
+                                } finally {
+                                    bitmap.recycle()
+                                }
                                 recordScanFrame(boxes)
                                 runOnUiThread {
                                     overlay.setBoxes(boxes)
@@ -383,7 +393,7 @@ class MainActivity : ComponentActivity() {
                 }
                 provider.unbindAll()
                 camera = provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, previewUseCase, stillCapture, analysis)
-                updateStatus("Camera ready • Offline AI inspection")
+                updateStatus(if (detector != null) "Camera ready • Hybrid offline inspection" else "Camera ready • Basic visual scan (AI model unavailable)")
             } catch (e: Exception) {
                 Log.e("SurfaceScan", "Camera setup failed", e)
                 updateStatus("Camera error: " + (e.message ?: "unable to start"))
@@ -426,7 +436,7 @@ private fun Box.displayName(modelNames: List<String>): String {
     if (source == "basic scan") {
         return when (cls) {
             0 -> "Crack-like line"
-            1 -> "Possible discoloration"
+            1 -> "Surface contrast patch"
             else -> "Unusual surface texture"
         }
     }
@@ -468,12 +478,14 @@ private class OnnxDetector(context: MainActivity) : AutoCloseable {
             data[2 * size * size + p] = Color.blue(pixels[p]) / 255f
         }
         val tensor = ai.onnxruntime.OnnxTensor.createTensor(env, FloatBuffer.wrap(data), longArrayOf(1, 3, 640, 640))
-        val result = session.run(mapOf(session.inputNames.iterator().next() to tensor))
-        try { return decode(result.get(0).value) }
+        val inputName = session.inputNames.firstOrNull()
+            ?: throw IllegalStateException("The ONNX model has no input tensor.")
+        val result = session.run(mapOf(inputName to tensor))
+        try { return decode(result.get(0).value, padLeft.toFloat(), padTop.toFloat(), resizedWidth.toFloat(), resizedHeight.toFloat()) }
         finally { tensor.close(); result.close() }
     }
 
-    private fun decode(raw: Any): List<Box> {
+    private fun decode(raw: Any, padLeft: Float, padTop: Float, resizedWidth: Float, resizedHeight: Float): List<Box> {
         // Current decoder assumption: YOLO-style [1,9,8400] or [1,8400,9], with five classes.
         val batch = (raw as? Array<*>)?.firstOrNull() as? Array<*> ?: return emptyList()
         val transposed: Boolean
@@ -492,10 +504,16 @@ private class OnnxDetector(context: MainActivity) : AutoCloseable {
                 val candidate = value(i, 4 + c)
                 if (candidate > score) { score = candidate; cls = c }
             }
-            if (score < .25f || cls < 0) continue
+            if (!score.isFinite() || score < .25f || cls < 0) continue
             val cx = value(i, 0); val cy = value(i, 1); val bw = value(i, 2); val bh = value(i, 3)
-            candidates.add(Box((cx - bw / 2).coerceIn(0f, 640f), (cy - bh / 2).coerceIn(0f, 640f),
-                (cx + bw / 2).coerceIn(0f, 640f), (cy + bh / 2).coerceIn(0f, 640f), score, cls))
+            if (!cx.isFinite() || !cy.isFinite() || !bw.isFinite() || !bh.isFinite() || bw <= 0f || bh <= 0f) continue
+            // Remove letterbox padding, then normalize back to the original image's 640-unit space.
+            val x1 = ((cx - bw / 2f - padLeft) / resizedWidth * 640f).coerceIn(0f, 640f)
+            val y1 = ((cy - bh / 2f - padTop) / resizedHeight * 640f).coerceIn(0f, 640f)
+            val x2 = ((cx + bw / 2f - padLeft) / resizedWidth * 640f).coerceIn(0f, 640f)
+            val y2 = ((cy + bh / 2f - padTop) / resizedHeight * 640f).coerceIn(0f, 640f)
+            if (x2 <= x1 || y2 <= y1) continue
+            candidates.add(Box(x1, y1, x2, y2, score, cls))
         }
         val pending = candidates.sortedByDescending { it.score }.toMutableList()
         val output = ArrayList<Box>()
@@ -651,12 +669,12 @@ private class DetectionOverlay(context: android.content.Context) : View(context)
         val sx = width / 640f; val sy = height / 640f
         for (box in boxes) {
             val rect = RectF(box.x1 * sx, box.y1 * sy, box.x2 * sx, box.y2 * sy)
-            paint.style = Paint.Style.STROKE; paint.strokeWidth = 4f; paint.color = 0xFFC83A4B.toInt()
+            paint.style = Paint.Style.STROKE; paint.strokeWidth = 4f; paint.color = 0xFF4C8DFF.toInt()
             canvas.drawRoundRect(rect, 10f, 10f, paint)
             paint.style = Paint.Style.FILL; paint.textSize = 28f; paint.typeface = Typeface.create("serif", Typeface.BOLD)
-            val label = box.displayName(labels.toList()) + "  " + (box.score * 100).roundToInt() + "%"
+            val label = box.displayName(labels.toList()) + "  " + (if (box.source == "AI") (box.score * 100).roundToInt().toString() + "%" else "VISUAL CLUE")
             val labelTop = max(0f, rect.top - 40f)
-            paint.color = 0xDD3B171E.toInt()
+            paint.color = 0xDD0B2C57.toInt()
             canvas.drawRoundRect(RectF(rect.left, labelTop, rect.left + paint.measureText(label) + 22f, labelTop + 36f), 8f, 8f, paint)
             paint.color = Color.WHITE
             canvas.drawText(label, rect.left + 11f, labelTop + 25f, paint)
