@@ -351,6 +351,7 @@ class MainActivity : ComponentActivity() {
                 val provider = future.get()
                 val previewUseCase = Preview.Builder().build().also { it.setSurfaceProvider(preview.surfaceProvider) }
                 val stillCapture = ImageCapture.Builder().setTargetResolution(Size(1280, 960))
+                    .setTargetRotation(preview.display?.rotation ?: android.view.Surface.ROTATION_0)
                     .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build()
                 imageCapture = stillCapture
                 val analysis = ImageAnalysis.Builder().setTargetResolution(Size(640, 480))                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
