@@ -34,9 +34,6 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.exifinterface.media.ExifInterface
-import ai.onnxruntime.OrtEnvironment
-import ai.onnxruntime.OrtSession
-import java.nio.FloatBuffer
 import java.io.File
 import java.util.concurrent.Executors
 import kotlin.math.max
@@ -50,7 +47,6 @@ class MainActivity : ComponentActivity() {
     private lateinit var countText: TextView
     private lateinit var scanButton: TextView
     private val executor = Executors.newSingleThreadExecutor()
-    @Volatile private var detector: OnnxDetector? = null
     @Volatile private var scanning = true
     private var latestDetectionSummary = "No scan results are available yet."
     private var camera: Camera? = null
@@ -68,16 +64,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         buildInterface()
-        updateStatus("Loading offline AI model…")
-        executor.execute {
-            try {
-                detector = OnnxDetector(this)
-                updateStatus("AI model ready • Live inspection")
-            } catch (e: Exception) {
-                Log.e("SurfaceScan", "Model initialization failed", e)
-                updateStatus("Model error: " + (e.message ?: "initialization failed"))
-            }
-        }
+        updateStatus("Basic visual scanner ready • Live inspection")
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
             startCamera()
         } else permission.launch(Manifest.permission.CAMERA)
@@ -119,7 +106,7 @@ class MainActivity : ComponentActivity() {
         }
         header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
         val live = TextView(this).apply {
-            text = "●  LIVE AI"; setTextColor(0xFFFF3658.toInt()); textSize = 11f
+            text = "●  BASIC SCAN"; setTextColor(0xFFFF3658.toInt()); textSize = 11f
             typeface = Typeface.create("serif", Typeface.BOLD); setPadding(dp(12), dp(8), dp(12), dp(8))
             background = panel(0x33FF3658, 0xFFFF3658.toInt(), 1, 30)
         }
@@ -200,12 +187,7 @@ class MainActivity : ComponentActivity() {
                         val sourceWidth = bitmap.width
                         val sourceHeight = bitmap.height
                         val boxes = try {
-                            val aiBoxes = detector?.let { model ->
-                                runCatching { model.detect(bitmap) }
-                                    .onFailure { Log.w("SurfaceScan", "AI inference failed; using visual fallback", it) }
-                                    .getOrDefault(emptyList())
-                            } ?: emptyList()
-                            mergeDetections(aiBoxes, BasicSurfaceDetector.detect(bitmap))
+                            BasicSurfaceDetector.detect(bitmap)
                         } finally {
                             bitmap.recycle()
                             photoFile.delete()
@@ -255,7 +237,7 @@ class MainActivity : ComponentActivity() {
         })
         report.addView(reportText("CANDIDATE REGION(S)"))
         if (boxes.isEmpty()) {
-            report.addView(reportText("The model did not identify candidate regions in this photo. This does not prove the surface is defect-free."))
+            report.addView(reportText("The basic visual rules did not find strong candidate regions in this photo. This does not prove the surface is defect-free."))
         } else {
             boxes.forEach { box ->
                 val finding = LinearLayout(this).apply {
@@ -272,7 +254,7 @@ class MainActivity : ComponentActivity() {
                 report.addView(finding, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
             }
         }
-        report.addView(reportText("MODEL COVERAGE LIMITATION\nThis installed model recognizes only five trained categories: cracks, water damage, surface material loss, corrosion, and bulging. It has no dedicated mold or mildew class. Discoloration may be visible in the photo but cannot be reliably identified as mold by this model."))
+        report.addView(reportText("MODEL COVERAGE LIMITATION\nThis scanner uses image-processing rules to flag unusual lines, colour changes, and texture. It cannot identify the cause of a mark or confirm mold, mildew, water damage, or structural defects."))
         report.addView(reportText("INTERPRETATION\nThese are automated visual candidates, not confirmed defects. Model scores are not probabilities that damage is present, and this tool cannot certify structural safety. A result with zero candidates does not mean the surface is clean or safe."))
         report.addView(reportText("RECOMMENDED NEXT STEPS\nReview suspicious discoloration in good lighting. If you see persistent dampness, spreading staining, or suspected mold, avoid touching or disturbing it and ask a qualified adult or building professional to assess it."))
         val scroll = android.widget.ScrollView(this).apply { addView(report) }
@@ -364,12 +346,7 @@ class MainActivity : ComponentActivity() {
                             val sourceWidth = bitmap.width
                             val sourceHeight = bitmap.height
                             val boxes = try {
-                                val aiBoxes = detector?.let { model ->
-                                    runCatching { model.detect(bitmap) }
-                                        .onFailure { Log.w("SurfaceScan", "AI inference failed; using visual fallback", it) }
-                                        .getOrDefault(emptyList())
-                                } ?: emptyList()
-                                mergeDetections(aiBoxes, BasicSurfaceDetector.detect(bitmap))
+                                BasicSurfaceDetector.detect(bitmap)
                             } finally {
                                 bitmap.recycle()
                             }
@@ -386,15 +363,11 @@ class MainActivity : ComponentActivity() {
                                         box.displayName(classNames) + " (" + score + ")"
                                     }
                                 }
-                                if (scanning) status.text = if (detector == null) {
-                                    "Basic visual scan • AI model unavailable"
-                                } else {
-                                    "Hybrid inspection • " + boxes.size + " candidate regions"
-                                }
+                                if (scanning) status.text = "Basic visual scan • " + boxes.size + " candidate regions"
                             }
                         } catch (e: Exception) {
                             Log.e("SurfaceScan", "Inference failed", e)
-                            updateStatus("Inference issue • verify ONNX model compatibility")
+                            updateStatus("Visual scan issue • try another photo")
                         } finally {
                             image.close()
                             frameBusy = false
@@ -403,7 +376,7 @@ class MainActivity : ComponentActivity() {
                 }
                 provider.unbindAll()
                 camera = provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, previewUseCase, stillCapture, analysis)
-                updateStatus(if (detector != null) "Camera ready • Hybrid offline inspection" else "Camera ready • Basic visual scan (AI model unavailable)")
+                updateStatus("Camera ready • Basic offline visual scan")
             } catch (e: Exception) {
                 Log.e("SurfaceScan", "Camera setup failed", e)
                 updateStatus("Camera error: " + (e.message ?: "unable to start"))
@@ -414,13 +387,6 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         camera?.cameraControl?.enableTorch(false)
         imageCapture = null
-        val modelToClose = detector
-        detector = null
-        // Queue model disposal behind any in-flight inference on the single worker.
-        executor.execute {
-            runCatching { modelToClose?.close() }
-                .onFailure { Log.w("SurfaceScan", "Could not close ONNX session cleanly", it) }
-        }
         executor.shutdown()
         super.onDestroy()
     }
@@ -467,114 +433,13 @@ private fun Box.displayName(modelNames: List<String>): String {
     if (source == "basic scan") {
         return when (cls) {
             0 -> "Crack-like line"
-            1 -> "Surface contrast patch"
+            1 -> "Discoloration / contrast"
             else -> "Unusual surface texture"
         }
     }
     return modelNames.getOrElse(cls) { "Unknown candidate" }
 }
 
-private class OnnxDetector(context: MainActivity) : AutoCloseable {
-    private val env = OrtEnvironment.getEnvironment()
-    private val session: OrtSession
-    init {
-        val model = context.assets.open("SurfaceScan.onnx").use { it.readBytes() }
-        session = env.createSession(model, OrtSession.SessionOptions())
-    }
-
-    fun detect(bitmap: Bitmap): List<Box> {
-        // Ultralytics YOLO exports expect aspect-ratio-preserving letterbox
-        // preprocessing, not a stretched square image.
-        val size = 640
-        val scale = min(size.toFloat() / bitmap.width, size.toFloat() / bitmap.height)
-        val resizedWidth = (bitmap.width * scale).roundToInt().coerceIn(1, size)
-        val resizedHeight = (bitmap.height * scale).roundToInt().coerceIn(1, size)
-        val padLeft = (size - resizedWidth) / 2
-        val padTop = (size - resizedHeight) / 2
-        val resized = Bitmap.createScaledBitmap(bitmap, resizedWidth, resizedHeight, true)
-        val letterboxed = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(letterboxed)
-        canvas.drawColor(Color.rgb(114, 114, 114))
-        val paint = Paint(Paint.FILTER_BITMAP_FLAG)
-        canvas.drawBitmap(resized, padLeft.toFloat(), padTop.toFloat(), paint)
-        resized.recycle()
-
-        val data = FloatArray(3 * size * size)
-        val pixels = IntArray(size * size)
-        letterboxed.getPixels(pixels, 0, size, 0, 0, size, size)
-        letterboxed.recycle()
-        for (p in pixels.indices) {
-            data[p] = Color.red(pixels[p]) / 255f
-            data[size * size + p] = Color.green(pixels[p]) / 255f
-            data[2 * size * size + p] = Color.blue(pixels[p]) / 255f
-        }
-        val tensor = ai.onnxruntime.OnnxTensor.createTensor(env, FloatBuffer.wrap(data), longArrayOf(1, 3, 640, 640))
-        val inputName = session.inputNames.firstOrNull()
-            ?: throw IllegalStateException("The ONNX model has no input tensor.")
-        val result = session.run(mapOf(inputName to tensor))
-        try { return decode(result.get(0).value, padLeft.toFloat(), padTop.toFloat(), resizedWidth.toFloat(), resizedHeight.toFloat()) }
-        finally { tensor.close(); result.close() }
-    }
-
-    private fun decode(raw: Any, padLeft: Float, padTop: Float, resizedWidth: Float, resizedHeight: Float): List<Box> {
-        // Current decoder assumption: YOLO-style [1,9,8400] or [1,8400,9], with five classes.
-        val batch = (raw as? Array<*>)?.firstOrNull() as? Array<*> ?: return emptyList()
-        val transposed: Boolean
-        val rows: Array<*>
-        if (batch.size == 9 && batch.firstOrNull() is FloatArray) { rows = batch; transposed = true }
-        else if (batch.firstOrNull() is FloatArray) { rows = batch; transposed = false }
-        else return emptyList()
-        val count = if (transposed) (rows[0] as FloatArray).size else rows.size
-        val features = if (transposed) rows.size else (rows[0] as FloatArray).size
-        if (features < 9) return emptyList()
-        fun value(i: Int, j: Int) = if (transposed) (rows[j] as FloatArray)[i] else (rows[i] as FloatArray)[j]
-        val candidates = ArrayList<Box>()
-        for (i in 0 until count) {
-            var cls = -1; var score = 0f
-            for (c in 0 until 5) {
-                val candidate = value(i, 4 + c)
-                if (candidate > score) { score = candidate; cls = c }
-            }
-            if (!score.isFinite() || score < .25f || cls < 0) continue
-            val cx = value(i, 0); val cy = value(i, 1); val bw = value(i, 2); val bh = value(i, 3)
-            if (!cx.isFinite() || !cy.isFinite() || !bw.isFinite() || !bh.isFinite() || bw <= 0f || bh <= 0f) continue
-            // Remove letterbox padding, then normalize back to the original image's 640-unit space.
-            val x1 = ((cx - bw / 2f - padLeft) / resizedWidth * 640f).coerceIn(0f, 640f)
-            val y1 = ((cy - bh / 2f - padTop) / resizedHeight * 640f).coerceIn(0f, 640f)
-            val x2 = ((cx + bw / 2f - padLeft) / resizedWidth * 640f).coerceIn(0f, 640f)
-            val y2 = ((cy + bh / 2f - padTop) / resizedHeight * 640f).coerceIn(0f, 640f)
-            if (x2 <= x1 || y2 <= y1) continue
-            candidates.add(Box(x1, y1, x2, y2, score, cls))
-        }
-        val pending = candidates.sortedByDescending { it.score }.toMutableList()
-        val output = ArrayList<Box>()
-        while (pending.isNotEmpty() && output.size < 30) {
-            val best = pending.removeAt(0); output.add(best)
-            pending.removeAll { it.cls == best.cls && iou(it, best) > .45f }
-        }
-        return output
-    }
-
-    private fun iou(a: Box, b: Box): Float {
-        val width = max(0f, min(a.x2, b.x2) - max(a.x1, b.x1))
-        val height = max(0f, min(a.y2, b.y2) - max(a.y1, b.y1))
-        val intersection = width * height
-        val union = (a.x2 - a.x1) * (a.y2 - a.y1) + (b.x2 - b.x1) * (b.y2 - b.y1) - intersection
-        return if (union <= 0f) 0f else intersection / union
-    }
-    override fun close() { session.close() }
-}
-
-
-/**
- * Lightweight, offline image-processing fallback.
- * It flags unusual local contrast/texture and thin dark line patterns as candidates.
- * These are visual clues only; this is not a trained classifier or a defect diagnosis.
- */
-/**
- * Offline visual screening: local edges, texture, luminance contrast and colour deviation.
- * Results are visual candidates only; this cannot diagnose mold or confirm damage.
- */
 private object BasicSurfaceDetector {
     fun detect(input: Bitmap): List<Box> {
         val scale = min(384f / input.width, 384f / input.height).coerceAtMost(1f)
@@ -665,20 +530,6 @@ private object BasicSurfaceDetector {
     }
 }
 
-private fun mergeDetections(ai: List<Box>, basic: List<Box>): List<Box> {
-    val extras = basic.filter { candidate ->
-        ai.none { existing ->
-            val ix = max(0f, min(existing.x2, candidate.x2) - max(existing.x1, candidate.x1))
-            val iy = max(0f, min(existing.y2, candidate.y2) - max(existing.y1, candidate.y1))
-            val intersection = ix * iy
-            val union = (existing.x2 - existing.x1) * (existing.y2 - existing.y1) +
-                (candidate.x2 - candidate.x1) * (candidate.y2 - candidate.y1) - intersection
-            union > 0f && intersection / union > 0.35f
-        }
-    }
-    return (ai + extras).take(20)
-}
-
 private class DetectionOverlay(context: android.content.Context) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var boxes: List<Box> = emptyList()
@@ -707,7 +558,7 @@ private class DetectionOverlay(context: android.content.Context) : View(context)
             paint.style = Paint.Style.STROKE; paint.strokeWidth = 4f; paint.color = 0xFFFF3658.toInt()
             canvas.drawRoundRect(rect, 10f, 10f, paint)
             paint.style = Paint.Style.FILL; paint.textSize = 28f; paint.typeface = Typeface.create("serif", Typeface.BOLD)
-            val label = box.displayName(labels.toList()) + "  " + (if (box.source == "AI") (box.score * 100).roundToInt().toString() + "%" else "VISUAL CLUE")
+            val label = box.displayName(labels.toList()) + "  " + ("VISUAL CLUE")
             val labelTop = max(0f, rect.top - 40f)
             paint.color = 0xDD390D1A.toInt()
             canvas.drawRoundRect(RectF(rect.left, labelTop, rect.left + paint.measureText(label) + 22f, labelTop + 36f), 8f, 8f, paint)
