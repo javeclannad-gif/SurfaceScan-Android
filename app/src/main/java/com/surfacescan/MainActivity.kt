@@ -50,8 +50,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var countText: TextView
     private lateinit var scanButton: TextView
     private val executor = Executors.newSingleThreadExecutor()
-    private var detector: OnnxDetector? = null
-    private var scanning = true
+    @Volatile private var detector: OnnxDetector? = null
+    @Volatile private var scanning = true
     private var latestDetectionSummary = "No scan results are available yet."
     private var camera: Camera? = null
     private var imageCapture: ImageCapture? = null
@@ -414,7 +414,13 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         camera?.cameraControl?.enableTorch(false)
         imageCapture = null
-        detector?.close()
+        val modelToClose = detector
+        detector = null
+        // Queue model disposal behind any in-flight inference on the single worker.
+        executor.execute {
+            runCatching { modelToClose?.close() }
+                .onFailure { Log.w("SurfaceScan", "Could not close ONNX session cleanly", it) }
+        }
         executor.shutdown()
         super.onDestroy()
     }
