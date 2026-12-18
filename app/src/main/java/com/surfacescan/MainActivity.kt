@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
@@ -32,6 +33,7 @@ import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
+import androidx.exifinterface.media.ExifInterface
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import java.nio.FloatBuffer
@@ -194,7 +196,9 @@ class MainActivity : ComponentActivity() {
             override fun onImageSaved(output: ImageCapture.OutputFileResults) {
                 executor.execute {
                     try {
-                        val bitmap = BitmapFactory.decodeFile(photoFile.absolutePath) ?: throw IllegalStateException("Captured image could not be opened.")
+                        val bitmap = decodeUprightBitmap(photoFile) ?: throw IllegalStateException("Captured image could not be opened.")
+                        val sourceWidth = bitmap.width
+                        val sourceHeight = bitmap.height
                         val boxes = try {
                             val aiBoxes = detector?.let { model ->
                                 runCatching { model.detect(bitmap) }
@@ -208,7 +212,7 @@ class MainActivity : ComponentActivity() {
                         }
                         recordScanFrame(boxes)
                         runOnUiThread {
-                            overlay.setBoxes(boxes); countText.text = boxes.size.toString() + " DETECTED"
+                            overlay.setBoxes(boxes, sourceWidth, sourceHeight); countText.text = boxes.size.toString() + " CANDIDATES"
                             val names = defectNames
                             latestDetectionSummary = if (boxes.isEmpty()) {
                                 "Captured photo analysis: no candidate regions detected. This does not prove the surface is defect-free."
@@ -356,6 +360,8 @@ class MainActivity : ComponentActivity() {
                         frameBusy = true
                         try {
                             val bitmap = image.toBitmapRgb()
+                            val sourceWidth = bitmap.width
+                            val sourceHeight = bitmap.height
                             val boxes = try {
                                 val aiBoxes = detector?.let { model ->
                                     runCatching { model.detect(bitmap) }
@@ -368,7 +374,7 @@ class MainActivity : ComponentActivity() {
                             }
                             recordScanFrame(boxes)
                             runOnUiThread {
-                                overlay.setBoxes(boxes)
+                                overlay.setBoxes(boxes, sourceWidth, sourceHeight)
                                 countText.text = boxes.size.toString() + " CANDIDATES"
                                 val classNames = listOf("Crack", "Water damage", "Material loss", "Corrosion", "Bulging")
                                 latestDetectionSummary = if (boxes.isEmpty()) {
@@ -413,6 +419,16 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private fun decodeUprightBitmap(file: File): Bitmap? {
+    val decoded = BitmapFactory.decodeFile(file.absolutePath) ?: return null
+    val rotation = runCatching { ExifInterface(file).rotationDegrees }.getOrDefault(0)
+    if (rotation == 0) return decoded
+    val matrix = Matrix().apply { postRotate(rotation.toFloat()) }
+    return Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true).also {
+        if (it !== decoded) decoded.recycle()
+    }
+}
+
 private fun ImageProxy.toBitmapRgb(): Bitmap {
     val w = width; val h = height
     val y = planes[0]; val u = planes[1]; val v = planes[2]
@@ -430,7 +446,12 @@ private fun ImageProxy.toBitmapRgb(): Bitmap {
         pixels[j * w + i] = Color.rgb(red, green, blue)
     }
     output.setPixels(pixels, 0, w, 0, 0, w, h)
-    return output
+    val rotation = imageInfo.rotationDegrees
+    if (rotation == 0) return output
+    val matrix = Matrix().apply { postRotate(rotation.toFloat()) }
+    return Bitmap.createBitmap(output, 0, 0, w, h, matrix, true).also {
+        if (it !== output) output.recycle()
+    }
 }
 
 private data class Box(val x1: Float, val y1: Float, val x2: Float, val y2: Float, val score: Float, val cls: Int, val source: String = "AI")
@@ -665,13 +686,28 @@ private fun mergeDetections(ai: List<Box>, basic: List<Box>): List<Box> {
 private class DetectionOverlay(context: android.content.Context) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var boxes: List<Box> = emptyList()
+    private var sourceWidth = 640
+    private var sourceHeight = 640
     private val labels = arrayOf("Crack", "Water damage", "Material loss", "Corrosion", "Bulging")
-    fun setBoxes(value: List<Box>) { boxes = value; invalidate() }
+    fun setBoxes(value: List<Box>, imageWidth: Int = 640, imageHeight: Int = 640) {
+        boxes = value
+        sourceWidth = imageWidth.coerceAtLeast(1)
+        sourceHeight = imageHeight.coerceAtLeast(1)
+        invalidate()
+    }
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val sx = width / 640f; val sy = height / 640f
+        // Match PreviewView's FILL_CENTER behavior instead of stretching boxes to the view.
+        val scale = max(width.toFloat() / sourceWidth, height.toFloat() / sourceHeight)
+        val drawnWidth = sourceWidth * scale
+        val drawnHeight = sourceHeight * scale
+        val offsetX = (width - drawnWidth) / 2f
+        val offsetY = (height - drawnHeight) / 2f
+        val sx = drawnWidth / 640f
+        val sy = drawnHeight / 640f
         for (box in boxes) {
-            val rect = RectF(box.x1 * sx, box.y1 * sy, box.x2 * sx, box.y2 * sy)
+            val rect = RectF(offsetX + box.x1 * sx, offsetY + box.y1 * sy,
+                offsetX + box.x2 * sx, offsetY + box.y2 * sy)
             paint.style = Paint.Style.STROKE; paint.strokeWidth = 4f; paint.color = 0xFF4C8DFF.toInt()
             canvas.drawRoundRect(rect, 10f, 10f, paint)
             paint.style = Paint.Style.FILL; paint.textSize = 28f; paint.typeface = Typeface.create("serif", Typeface.BOLD)
