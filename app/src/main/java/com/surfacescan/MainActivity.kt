@@ -55,7 +55,7 @@ class MainActivity : ComponentActivity() {
     private val scanLock = Any()
     private var analyzedFrames = 0
     private val scanFindings = linkedMapOf<Int, Pair<Int, Float>>()
-    private val defectNames = listOf("Crack", "Water damage", "Material loss", "Corrosion", "Bulging")
+    private val defectNames = listOf("Crack-like line", "Discoloration / contrast", "Unusual surface texture")
 
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) startCamera() else updateStatus("Camera permission is required")
@@ -170,7 +170,19 @@ class MainActivity : ComponentActivity() {
         val bottomParams = FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM)
         bottomParams.setMargins(dp(12), 0, dp(12), dp(14))
         root.addView(bottom, bottomParams)
+        applyTimesTypography(root)
         setContentView(root)
+    }
+
+    private fun applyTimesTypography(view: View) {
+        if (view is TextView) {
+            val currentStyle = view.typeface?.style ?: Typeface.NORMAL
+            // Android's built-in serif is the closest portable Times-style face
+            // without requiring a font download or external dependency.
+            view.typeface = Typeface.create("serif", currentStyle)
+        } else if (view is android.view.ViewGroup) {
+            for (index in 0 until view.childCount) applyTimesTypography(view.getChildAt(index))
+        }
     }
 
     private fun captureAndAnalyze() {
@@ -254,9 +266,10 @@ class MainActivity : ComponentActivity() {
                 report.addView(finding, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
             }
         }
-        report.addView(reportText("MODEL COVERAGE LIMITATION\nThis scanner uses image-processing rules to flag unusual lines, colour changes, and texture. It cannot identify the cause of a mark or confirm mold, mildew, water damage, or structural defects."))
+        report.addView(reportText("BASIC SCAN LIMITATION\nThis scanner uses image-processing rules to flag unusual lines, colour changes, and texture. It cannot identify the cause of a mark or confirm mold, mildew, water damage, or structural defects."))
         report.addView(reportText("INTERPRETATION\nThese are automated visual candidates, not confirmed defects. Model scores are not probabilities that damage is present, and this tool cannot certify structural safety. A result with zero candidates does not mean the surface is clean or safe."))
         report.addView(reportText("RECOMMENDED NEXT STEPS\nReview suspicious discoloration in good lighting. If you see persistent dampness, spreading staining, or suspected mold, avoid touching or disturbing it and ask a qualified adult or building professional to assess it."))
+        applyTimesTypography(report)
         val scroll = android.widget.ScrollView(this).apply { addView(report) }
         AlertDialog.Builder(this).setView(scroll)
             .setPositiveButton("DONE", null)
@@ -289,11 +302,11 @@ class MainActivity : ComponentActivity() {
                 "No candidate detections were produced across the analyzed frames. This does NOT establish that the surface is defect-free."
             } else {
                 scanFindings.entries.joinToString("; ") { (cls, stats) ->
-                    "${defectNames.getOrElse(cls) { "Unknown candidate" }} appeared in ${stats.first} detection result(s); highest model confidence ${(stats.second * 100).roundToInt()}%"
+                    "${defectNames.getOrElse(cls) { "Unknown candidate" }} appeared in ${stats.first} detection result(s); highest visual-indicator score ${(stats.second * 100).roundToInt()}%"
                 }
             }
             return "Completed inspection session. Analyzed frames: $analyzedFrames. Aggregated candidate findings: $findings. " +
-                "These are automated model candidates, not confirmed defects or a structural safety assessment. " +
+                "These are automated visual candidates, not confirmed defects or a structural safety assessment. " +
                 "Provide a cautious plain-language summary, explain limitations, and give safe next steps."
         }
     }
@@ -454,7 +467,7 @@ private object BasicSurfaceDetector {
             val c = pixels[i]
             gray[i] = (Color.red(c) * 299 + Color.green(c) * 587 + Color.blue(c) * 114) / 1000
         }
-        val cell = 12
+        val cell = 8
         val cols = w / cell; val rows = h / cell
         if (cols < 3 || rows < 3) return emptyList()
         val size = cols * rows
@@ -491,10 +504,10 @@ private object BasicSurfaceDetector {
                 (greens[idx] - ng / n) * (greens[idx] - ng / n) +
                 (blues[idx] - nb / n) * (blues[idx] - nb / n))
             val edge = edges[idx]; val texture = variances[idx]
-            val lineLike = edge > 0.12f && texture > 150f
-            val patchLike = contrast > 11f && texture > 100f
-            val colorPatchLike = colorDelta > 19f && texture > 65f
-            val roughLike = edge > 0.20f && texture > 300f
+            val lineLike = edge > 0.085f && texture > 70f
+            val patchLike = contrast > 8f && texture > 55f
+            val colorPatchLike = colorDelta > 14f && texture > 35f
+            val roughLike = edge > 0.16f && texture > 180f
             if (lineLike || patchLike || colorPatchLike || roughLike) {
                 active[idx] = true
                 classes[idx] = when { lineLike && edge > 0.18f -> 0; patchLike || colorPatchLike -> 1; else -> 2 }
@@ -518,7 +531,7 @@ private object BasicSurfaceDetector {
                     if (active[ni] && !visited[ni]) { visited[ni] = true; queue.add(ni) }
                 }
             }
-            if (total < 2) continue
+            if (total < 1) continue
             val bw = maxX - minX + 1; val bh = maxY - minY + 1
             if (bw * bh > cols * rows * 0.55f) continue
             val cls = votes.indices.maxByOrNull { votes[it] } ?: 2
