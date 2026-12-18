@@ -355,31 +355,34 @@ class MainActivity : ComponentActivity() {
                     else {
                         frameBusy = true
                         try {
-                            val activeDetector = detector
-                            if (activeDetector != null) {
-                                val bitmap = image.toBitmapRgb()
-                                val aiBoxes = runCatching { activeDetector.detect(bitmap) }
-                                    .onFailure { Log.w("SurfaceScan", "AI inference failed; using visual fallback", it) }
-                                    .getOrDefault(emptyList())
-                                val boxes = try {
-                                    mergeDetections(aiBoxes, BasicSurfaceDetector.detect(bitmap))
-                                } finally {
-                                    bitmap.recycle()
-                                }
-                                recordScanFrame(boxes)
-                                runOnUiThread {
-                                    overlay.setBoxes(boxes)
-                                    countText.text = boxes.size.toString() + " DETECTED"
-                                    val classNames = listOf("Crack", "Water damage", "Material loss", "Corrosion", "Bulging")
-                                    latestDetectionSummary = if (boxes.isEmpty()) {
-                                        "The latest analyzed camera frame has no candidate detections."
-                                    } else {
-                                        "Latest analyzed camera frame candidate detections: " +
-                                            boxes.joinToString { box ->
-                                                "${box.displayName(classNames)} (${(box.score * 100).roundToInt()}% ${box.source})"
-                                            }
+                            val bitmap = image.toBitmapRgb()
+                            val boxes = try {
+                                val aiBoxes = detector?.let { model ->
+                                    runCatching { model.detect(bitmap) }
+                                        .onFailure { Log.w("SurfaceScan", "AI inference failed; using visual fallback", it) }
+                                        .getOrDefault(emptyList())
+                                } ?: emptyList()
+                                mergeDetections(aiBoxes, BasicSurfaceDetector.detect(bitmap))
+                            } finally {
+                                bitmap.recycle()
+                            }
+                            recordScanFrame(boxes)
+                            runOnUiThread {
+                                overlay.setBoxes(boxes)
+                                countText.text = boxes.size.toString() + " CANDIDATES"
+                                val classNames = listOf("Crack", "Water damage", "Material loss", "Corrosion", "Bulging")
+                                latestDetectionSummary = if (boxes.isEmpty()) {
+                                    "No candidate visual indicators were found in this frame. This does not prove the surface is defect-free."
+                                } else {
+                                    "Visual candidates: " + boxes.joinToString { box ->
+                                        val score = if (box.source == "AI") "model score " + (box.score * 100).roundToInt() + "%" else "visual clue"
+                                        box.displayName(classNames) + " (" + score + ")"
                                     }
-                                    if (scanning) status.text = "Live inspection • " + boxes.size + " candidate regions"
+                                }
+                                if (scanning) status.text = if (detector == null) {
+                                    "Basic visual scan • AI model unavailable"
+                                } else {
+                                    "Hybrid inspection • " + boxes.size + " candidate regions"
                                 }
                             }
                         } catch (e: Exception) {
