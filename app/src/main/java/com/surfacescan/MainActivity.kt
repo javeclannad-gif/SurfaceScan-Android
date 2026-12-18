@@ -571,87 +571,81 @@ private class OnnxDetector(context: MainActivity) : AutoCloseable {
  * It flags unusual local contrast/texture and thin dark line patterns as candidates.
  * These are visual clues only; this is not a trained classifier or a defect diagnosis.
  */
+/**
+ * Offline visual screening: local edges, texture, luminance contrast and colour deviation.
+ * Results are visual candidates only; this cannot diagnose mold or confirm damage.
+ */
 private object BasicSurfaceDetector {
     fun detect(input: Bitmap): List<Box> {
-        val scale = min(320f / input.width, 320f / input.height).coerceAtMost(1f)
-        val w = (input.width * scale).roundToInt().coerceAtLeast(32)
-        val h = (input.height * scale).roundToInt().coerceAtLeast(32)
+        val scale = min(384f / input.width, 384f / input.height).coerceAtMost(1f)
+        val w = (input.width * scale).roundToInt().coerceAtLeast(48)
+        val h = (input.height * scale).roundToInt().coerceAtLeast(48)
         val small = Bitmap.createScaledBitmap(input, w, h, true)
         val pixels = IntArray(w * h)
         small.getPixels(pixels, 0, w, 0, 0, w, h)
         if (small !== input) small.recycle()
-
         val gray = IntArray(pixels.size)
         for (i in pixels.indices) {
             val c = pixels[i]
             gray[i] = (Color.red(c) * 299 + Color.green(c) * 587 + Color.blue(c) * 114) / 1000
         }
-
-        val cell = 16
-        val cols = w / cell
-        val rows = h / cell
+        val cell = 12
+        val cols = w / cell; val rows = h / cell
         if (cols < 3 || rows < 3) return emptyList()
-        val means = FloatArray(cols * rows)
-        val variances = FloatArray(cols * rows)
-        val edges = FloatArray(cols * rows)
+        val size = cols * rows
+        val means = FloatArray(size); val variances = FloatArray(size); val edges = FloatArray(size)
+        val reds = FloatArray(size); val greens = FloatArray(size); val blues = FloatArray(size)
         for (cy in 0 until rows) for (cx in 0 until cols) {
             var sum = 0.0; var sumSq = 0.0; var edgeCount = 0; var count = 0
-            for (y in cy * cell until (cy + 1) * cell) {
-                for (x in cx * cell until (cx + 1) * cell) {
-                    val v = gray[y * w + x].toDouble()
-                    sum += v; sumSq += v * v; count++
-                    if (x + 1 < w && kotlin.math.abs(gray[y * w + x] - gray[y * w + x + 1]) > 32) edgeCount++
-                    if (y + 1 < h && kotlin.math.abs(gray[y * w + x] - gray[(y + 1) * w + x]) > 32) edgeCount++
-                }
+            var red = 0.0; var green = 0.0; var blue = 0.0
+            for (y in cy * cell until (cy + 1) * cell) for (x in cx * cell until (cx + 1) * cell) {
+                val index = y * w + x; val value = gray[index].toDouble(); val color = pixels[index]
+                sum += value; sumSq += value * value
+                red += Color.red(color); green += Color.green(color); blue += Color.blue(color); count++
+                if (x + 1 < w && kotlin.math.abs(gray[index] - gray[index + 1]) > 26) edgeCount++
+                if (y + 1 < h && kotlin.math.abs(gray[index] - gray[index + w]) > 26) edgeCount++
             }
-            val idx = cy * cols + cx
-            val mean = sum / count
+            val idx = cy * cols + cx; val mean = sum / count
             means[idx] = mean.toFloat()
             variances[idx] = (sumSq / count - mean * mean).coerceAtLeast(0.0).toFloat()
             edges[idx] = edgeCount.toFloat() / (count * 2f)
+            reds[idx] = (red / count).toFloat(); greens[idx] = (green / count).toFloat(); blues[idx] = (blue / count).toFloat()
         }
-
-        val active = BooleanArray(cols * rows)
-        val classes = IntArray(cols * rows)
-        val scores = FloatArray(cols * rows)
+        val active = BooleanArray(size); val classes = IntArray(size); val scores = FloatArray(size)
         for (cy in 1 until rows - 1) for (cx in 1 until cols - 1) {
             val idx = cy * cols + cx
-            var neighborSum = 0f; var n = 0
+            var luma = 0f; var nr = 0f; var ng = 0f; var nb = 0f; var n = 0
             for (dy in -1..1) for (dx in -1..1) {
                 if (dx == 0 && dy == 0) continue
-                neighborSum += means[(cy + dy) * cols + cx + dx]; n++
+                val ni = (cy + dy) * cols + cx + dx
+                luma += means[ni]; nr += reds[ni]; ng += greens[ni]; nb += blues[ni]; n++
             }
-            val contrast = kotlin.math.abs(means[idx] - neighborSum / n)
-            val edge = edges[idx]
-            val texture = variances[idx]
-            val lineLike = edge > 0.17f && texture > 260f
-            val patchLike = contrast > 17f && texture > 180f
-            val roughLike = edge > 0.24f && texture > 420f
-            if (lineLike || patchLike || roughLike) {
+            val contrast = kotlin.math.abs(means[idx] - luma / n)
+            val colorDelta = kotlin.math.sqrt(
+                (reds[idx] - nr / n) * (reds[idx] - nr / n) +
+                (greens[idx] - ng / n) * (greens[idx] - ng / n) +
+                (blues[idx] - nb / n) * (blues[idx] - nb / n))
+            val edge = edges[idx]; val texture = variances[idx]
+            val lineLike = edge > 0.12f && texture > 150f
+            val patchLike = contrast > 11f && texture > 100f
+            val colorPatchLike = colorDelta > 19f && texture > 65f
+            val roughLike = edge > 0.20f && texture > 300f
+            if (lineLike || patchLike || colorPatchLike || roughLike) {
                 active[idx] = true
-                classes[idx] = when {
-                    lineLike && edge > 0.22f -> 0
-                    patchLike -> 1
-                    else -> 2
-                }
-                scores[idx] = (0.35f + (edge * 0.8f) + (contrast / 100f)).coerceIn(0.35f, 0.82f)
+                classes[idx] = when { lineLike && edge > 0.18f -> 0; patchLike || colorPatchLike -> 1; else -> 2 }
+                scores[idx] = (0.30f + edge * 0.65f + contrast / 120f + colorDelta / 220f).coerceIn(0.30f, 0.78f)
             }
         }
-
-        val visited = BooleanArray(active.size)
-        val found = ArrayList<Box>()
+        val visited = BooleanArray(size); val found = ArrayList<Box>()
         for (start in active.indices) {
             if (!active[start] || visited[start]) continue
-            val queue = java.util.ArrayDeque<Int>()
-            queue.add(start); visited[start] = true
+            val queue = java.util.ArrayDeque<Int>(); queue.add(start); visited[start] = true
             var minX = cols; var minY = rows; var maxX = 0; var maxY = 0
-            var totalScore = 0f; var total = 0; var classVotes = IntArray(3)
+            var totalScore = 0f; var total = 0; val votes = IntArray(3)
             while (queue.isNotEmpty()) {
-                val idx = queue.removeFirst()
-                val x = idx % cols; val y = idx / cols
-                minX = min(minX, x); minY = min(minY, y)
-                maxX = max(maxX, x); maxY = max(maxY, y)
-                totalScore += scores[idx]; total++; classVotes[classes[idx].coerceIn(0, 2)]++
+                val idx = queue.removeFirst(); val x = idx % cols; val y = idx / cols
+                minX = min(minX, x); minY = min(minY, y); maxX = max(maxX, x); maxY = max(maxY, y)
+                totalScore += scores[idx]; total++; votes[classes[idx].coerceIn(0, 2)]++
                 for (dy in -1..1) for (dx in -1..1) {
                     val nx = x + dx; val ny = y + dy
                     if (nx !in 0 until cols || ny !in 0 until rows) continue
@@ -660,19 +654,14 @@ private object BasicSurfaceDetector {
                 }
             }
             if (total < 2) continue
-            val bw = maxX - minX + 1
-            val bh = maxY - minY + 1
-            if (bw * bh > (cols * rows * 0.45f)) continue
-            val cls = classVotes.indices.maxByOrNull { classVotes[it] } ?: 2
-            found.add(Box(
-                minX.toFloat() / cols * 640f,
-                minY.toFloat() / rows * 640f,
-                (maxX + 1).toFloat() / cols * 640f,
-                (maxY + 1).toFloat() / rows * 640f,
-                totalScore / total, cls, "basic scan"
-            ))
+            val bw = maxX - minX + 1; val bh = maxY - minY + 1
+            if (bw * bh > cols * rows * 0.55f) continue
+            val cls = votes.indices.maxByOrNull { votes[it] } ?: 2
+            found.add(Box(minX.toFloat() / cols * 640f, minY.toFloat() / rows * 640f,
+                (maxX + 1).toFloat() / cols * 640f, (maxY + 1).toFloat() / rows * 640f,
+                totalScore / total, cls, "basic scan"))
         }
-        return found.sortedByDescending { it.score }.take(8)
+        return found.sortedByDescending { it.score }.take(12)
     }
 }
 
