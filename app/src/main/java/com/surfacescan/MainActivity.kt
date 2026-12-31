@@ -263,18 +263,29 @@ class MainActivity : ComponentActivity() {
                     setTextColor(0xFFFFF0F2.toInt())
                 })
                 finding.addView(reportText((if (box.source == "AI") "Model output score (not a probability): " else "Visual-indicator score (not a probability): ") + (box.score * 100).roundToInt() + "%"))
+                finding.addView(reportText(defectGuidance(box.cls)))
                 report.addView(finding, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
             }
         }
         report.addView(reportText("BASIC SCAN LIMITATION\nThe names describe visual patterns only: crack-like lines, peeling paint patterns, stains, dark spots, or rough texture. A photo alone cannot confirm the cause, prove that dark spots are mold, or assess structural safety."))
         report.addView(reportText("INTERPRETATION\nThese are automated visual-pattern candidates, not confirmed defects. The indicator score is not a probability, and this tool cannot certify structural safety. A result with zero candidates does not mean the surface is clean or safe."))
-        report.addView(reportText("RECOMMENDED NEXT STEPS\nReview suspicious discoloration in good lighting. If you see persistent dampness, spreading staining, or suspected mold, avoid touching or disturbing it and ask a qualified adult or building professional to assess it."))
+        report.addView(reportText("EVALUATION METRICS\nPrecision, recall, F1-score per defect, and mean Average Precision (mAP) must be calculated against a separate labeled ground-truth test set. They cannot be truthfully calculated from one live scan without verified labels. This build does not claim validated accuracy scores."))
+        report.addView(reportText("GENERAL SAFETY\nDo not touch, scrape, or disturb suspected mold or unknown materials. Keep clear of unstable surfaces, active leaks, and electrical hazards. Ask a qualified adult or building professional to assess serious or spreading damage."))
         applyTimesTypography(report)
         val scroll = android.widget.ScrollView(this).apply { addView(report) }
         AlertDialog.Builder(this).setView(scroll)
             .setPositiveButton("DONE", null)
             .setNegativeButton("TAKE ANOTHER PHOTO", null)
             .show()
+    }
+
+    private fun defectGuidance(category: Int): String = when (category) {
+        0 -> "NEXT ACTION • CRACK-LIKE LINE\nPhotograph it from a safe position and monitor whether it changes. If it is wide, growing, diagonal near openings, or accompanied by movement or water intrusion, keep clear and request assessment by a qualified building professional. A photo cannot determine whether it is structural."
+        1 -> "NEXT ACTION • PEELING-PAINT PATTERN\nDo not scrape or sand it during this scan. Check whether moisture or a leak may be present and have the cause assessed before any repainting. For older coatings or unknown paint, seek qualified advice before disturbing it."
+        2 -> "NEXT ACTION • STAINING / DISCOLORATION\nCheck for a moisture source such as a leak or condensation without touching the area. If staining persists or spreads, arrange an inspection and address the moisture source before cosmetic repairs."
+        3 -> "NEXT ACTION • DARK CLUSTERED SPOTTING\nThis is not a mold diagnosis. Do not touch, scrape, brush, or smell the material. If mold is suspected, especially over a large or recurring area, keep clear and ask a qualified adult or remediation professional to assess it and the moisture source."
+        4 -> "NEXT ACTION • ROUGH / UNEVEN TEXTURE\nCompare with nearby surfaces and take another photo in even lighting if safe. The pattern may be normal material texture or surface wear; seek an in-person assessment if it is loose, spreading, or associated with cracking or dampness."
+        else -> "NEXT ACTION • UNCLASSIFIED PATTERN\nTreat this as an uncertain visual clue. Do not attempt repairs based only on this result; ask a qualified person to inspect it if the area appears damaged or unsafe."
     }
 
     private fun reportText(value: String): TextView = TextView(this).apply {
