@@ -71,80 +71,143 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun buildInterface() {
-        val root = FrameLayout(this).apply { setBackgroundColor(Color.rgb(18, 7, 11)) }
-        preview = PreviewView(this).apply { scaleType = PreviewView.ScaleType.FILL_CENTER }
-        overlay = DetectionOverlay(this)
-        root.addView(preview, FrameLayout.LayoutParams(-1, -1))
-        root.addView(overlay, FrameLayout.LayoutParams(-1, -1))
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            setBackgroundColor(0xFF10070B.toInt())
+            fitsSystemWindows = true
+        }
 
-        val quickActions = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
-        val captureButton = control("TAKE PHOTO\n& ANALYZE").apply {
-            textSize = 10f; setTextColor(0xFF19080D.toInt())
-            background = panel(0xFFFF3658.toInt(), 0xFFFF3658.toInt(), 0, 14)
+        // Compact identity and status header.
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(17), dp(14), dp(17), dp(13))
+            background = panel(0xFF211017.toInt(), 0xFF542333.toInt(), 1, 20)
+            elevation = dp(3).toFloat()
+        }
+        val brandRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val brand = TextView(this).apply {
+            text = "SURFACE / SCAN"
+            textSize = 20f
+            letterSpacing = .055f
+            typeface = Typeface.create("serif", Typeface.BOLD)
+            setTextColor(0xFFFFF1F4.toInt())
+        }
+        brandRow.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
+        val live = TextView(this).apply {
+            text = "●  LIVE"
+            textSize = 10f
+            letterSpacing = .08f
+            typeface = Typeface.create("serif", Typeface.BOLD)
+            setTextColor(0xFFFF718A.toInt())
+            setPadding(dp(11), dp(7), dp(11), dp(7))
+            background = panel(0x332D101B, 0xFF8F304B.toInt(), 1, 30)
+        }
+        brandRow.addView(live)
+        header.addView(brandRow)
+        status = TextView(this).apply {
+            text = "Preparing camera…"
+            textSize = 12f
+            setTextColor(0xFFCBAEB7.toInt())
+            setPadding(0, dp(7), 0, 0)
+        }
+        header.addView(status)
+        root.addView(header, LinearLayout.LayoutParams(-1, -2))
+
+        // A dedicated camera stage keeps the live image clear of the controls.
+        val stage = FrameLayout(this).apply {
+            background = panel(0xFF1A0D13.toInt(), 0xFF713047.toInt(), 1, 22)
+            clipToOutline = true
+            elevation = dp(2).toFloat()
+        }
+        preview = PreviewView(this).apply {
+            scaleType = PreviewView.ScaleType.FILL_CENTER
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+        }
+        overlay = DetectionOverlay(this)
+        stage.addView(preview, FrameLayout.LayoutParams(-1, -1))
+        stage.addView(overlay, FrameLayout.LayoutParams(-1, -1))
+
+        val stageLabel = TextView(this).apply {
+            text = "SURFACE VIEW  /  LIVE ANALYSIS"
+            textSize = 9f
+            letterSpacing = .12f
+            typeface = Typeface.create("serif", Typeface.BOLD)
+            setTextColor(0xFFFFDDE5.toInt())
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+            background = panel(0xCC1B0B12.toInt(), 0x668F304B, 1, 9)
+        }
+        val labelParams = FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START)
+        labelParams.setMargins(dp(11), dp(11), 0, 0)
+        stage.addView(stageLabel, labelParams)
+        val aimHint = TextView(this).apply {
+            text = "Keep the surface inside the frame"
+            textSize = 11f
+            setTextColor(0xFFFBEAF0.toInt())
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+            background = panel(0xCC1B0B12.toInt(), 0x668F304B, 1, 9)
+        }
+        val hintParams = FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+        hintParams.setMargins(dp(10), 0, dp(10), dp(11))
+        stage.addView(aimHint, hintParams)
+        root.addView(stage, LinearLayout.LayoutParams(-1, 0, 1f).apply {
+            topMargin = dp(12)
+            bottomMargin = dp(12)
+        })
+
+        // One compact result strip, not a large panel over the camera.
+        val summary = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(15), dp(11), dp(15), dp(11))
+            background = panel(0xFF211017.toInt(), 0xFF542333.toInt(), 1, 16)
+        }
+        val summaryCopy = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val summaryTitle = TextView(this).apply {
+            text = "INSPECTION STATUS"
+            textSize = 9f
+            letterSpacing = .13f
+            typeface = Typeface.create("serif", Typeface.BOLD)
+            setTextColor(0xFFB98A99.toInt())
+        }
+        summaryCopy.addView(summaryTitle)
+        val summaryHint = TextView(this).apply {
+            text = "Candidate regions appear in the camera view"
+            textSize = 11f
+            setTextColor(0xFFE9D4DB.toInt())
+            setPadding(0, dp(3), 0, 0)
+        }
+        summaryCopy.addView(summaryHint)
+        summary.addView(summaryCopy, LinearLayout.LayoutParams(0, -2, 1f))
+        countText = TextView(this).apply {
+            text = "0"
+            textSize = 25f
+            typeface = Typeface.create("serif", Typeface.BOLD)
+            setTextColor(0xFFFF5574.toInt())
+            gravity = Gravity.CENTER
+        }
+        summary.addView(countText, LinearLayout.LayoutParams(dp(48), -2))
+        root.addView(summary, LinearLayout.LayoutParams(-1, -2))
+
+        // Primary action is visually dominant; secondary actions are quieter.
+        val captureButton = control("CAPTURE & ANALYZE").apply {
+            textSize = 13f
+            setTextColor(0xFF1B080E.toInt())
+            background = panel(0xFFFF5574.toInt(), 0xFFFF5574.toInt(), 0, 15)
+            elevation = dp(2).toFloat()
             setOnClickListener { captureAndAnalyze() }
         }
-        quickActions.addView(captureButton, LinearLayout.LayoutParams(dp(104), dp(66)).apply { bottomMargin = dp(10) })
-        val tipsButton = control("SAFETY\nTIPS").apply {
-            textSize = 10f; background = panel(0xE62B0D18.toInt(), 0xFFFF3658.toInt(), 1, 14)
-            setOnClickListener { showSafetyTips() }
-        }
-        quickActions.addView(tipsButton, LinearLayout.LayoutParams(dp(104), dp(58)))
-        val quickParams = FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_VERTICAL or Gravity.END)
-        quickParams.setMargins(0, 0, dp(12), dp(36))
-        root.addView(quickActions, quickParams)
+        root.addView(captureButton, LinearLayout.LayoutParams(-1, dp(52)).apply {
+            topMargin = dp(11)
+        })
 
-        val top = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(16), dp(20), dp(14))
-            background = panel(0xE62B0D18.toInt(), 0xE62B0D18.toInt(), 0, 20)
+        val secondary = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
         }
-        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val brand = TextView(this).apply {
-            text = "SURFACE\nSCAN"
-            setTextColor(Color.WHITE); textSize = 17f
-            typeface = Typeface.create("serif", Typeface.BOLD); letterSpacing = .08f
-        }
-        header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
-        val live = TextView(this).apply {
-            text = "●  BASIC SCAN"; setTextColor(0xFFFF3658.toInt()); textSize = 11f
-            typeface = Typeface.create("serif", Typeface.BOLD); setPadding(dp(12), dp(8), dp(12), dp(8))
-            background = panel(0x33FF3658, 0xFFFF3658.toInt(), 1, 30)
-        }
-        header.addView(live)
-        top.addView(header)
-        status = TextView(this).apply {
-            text = "Preparing camera…"; setTextColor(0xFFF3DDE2.toInt())
-            textSize = 12f; setPadding(0, dp(12), 0, 0)
-        }
-        top.addView(status)
-        val topParams = FrameLayout.LayoutParams(-1, -2, Gravity.TOP)
-        topParams.setMargins(dp(12), dp(12), dp(12), 0)
-        root.addView(top, topParams)
-
-        val bottom = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(16), dp(18), dp(18))
-            background = panel(0xF01C1517.toInt(), 0xFF8A2942.toInt(), 1, 22)
-        }
-        val summary = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val heading = TextView(this).apply {
-            text = "INSPECTION SUMMARY"; setTextColor(0xFFE2A4B0.toInt())
-            textSize = 10f; typeface = Typeface.create("serif", Typeface.BOLD); letterSpacing = .12f
-        }
-        summary.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
-        countText = TextView(this).apply {
-            text = "0 DETECTED"; setTextColor(0xFFFF3658.toInt())
-            textSize = 11f; typeface = Typeface.create("serif", Typeface.BOLD)
-        }
-        summary.addView(countText)
-        bottom.addView(summary)
-        val hint = TextView(this).apply {
-            text = "Aim at a surface. Candidate regions appear as detection boxes."
-            setTextColor(0xFFEBC1CA.toInt()); textSize = 12f
-            setPadding(0, dp(9), 0, dp(15))
-        }
-        bottom.addView(hint)
-        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val torch = control("FLASHLIGHT")
         torch.setOnClickListener {
             val activeCamera = camera
@@ -154,22 +217,24 @@ class MainActivity : ComponentActivity() {
                 torch.text = if (enabled) "FLASHLIGHT ON" else "FLASHLIGHT"
             } else updateStatus("Flashlight unavailable on this device")
         }
-        scanButton = control("PAUSE SCAN").apply {
-            setTextColor(0xFF19080D.toInt())
-            background = panel(0xFFFF3658.toInt(), 0xFFFF3658.toInt(), 0, 14)
-        }
+        scanButton = control("PAUSE SCAN")
         scanButton.setOnClickListener {
             scanning = !scanning
             scanButton.text = if (scanning) "PAUSE SCAN" else "RESUME SCAN"
             if (!scanning) overlay.setBoxes(emptyList())
             updateStatus(if (scanning) "Live inspection resumed" else "Inspection paused")
         }
-        controls.addView(torch, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(10) })
-        controls.addView(scanButton, LinearLayout.LayoutParams(0, dp(48), 1f))
-        bottom.addView(controls)
-        val bottomParams = FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM)
-        bottomParams.setMargins(dp(12), 0, dp(12), dp(14))
-        root.addView(bottom, bottomParams)
+        val safety = control("SAFETY TIPS")
+        safety.setOnClickListener { showSafetyTips() }
+        for (button in listOf(torch, scanButton, safety)) {
+            secondary.addView(button, LinearLayout.LayoutParams(0, dp(43), 1f).apply {
+                marginEnd = if (button === safety) 0 else dp(8)
+            })
+        }
+        root.addView(secondary, LinearLayout.LayoutParams(-1, -2).apply {
+            topMargin = dp(9)
+        })
+
         applyTimesTypography(root)
         setContentView(root)
     }
